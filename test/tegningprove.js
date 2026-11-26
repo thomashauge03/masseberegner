@@ -553,6 +553,55 @@ console.log('\n4b. Lagregelen for PDF-lag');
     try { await TegningKart.hentBygninger({ minLat: 1, minLon: 1, maxLat: 2, maxLon: 2 }); }
     catch (e) { melding = e.message; }
     paastand('Overpass med remark og ingen elementer kaster', !!melding && /Overpass/.test(melding), melding);
+
+    console.log('\n5b. Reservetjenere for bygningene');
+    const B = { minLat: 1, minLon: 1, maxLat: 2, maxLon: 2 };
+    const hus = { elements: [{ type: 'way', geometry: [{ lat: 1, lon: 1 }, { lat: 1, lon: 1.001 }, { lat: 1.001, lon: 1.001 }] }] };
+    const svarJson = j => ({ ok: true, status: 200, json: async () => j });
+    const henger = valg => new Promise((_, avvis) => valg.signal.addEventListener('abort', () => {
+      const e = new Error('avbrutt'); e.name = 'AbortError'; avvis(e);
+    }));
+    const tjenere = ['https://a.invalid/', 'https://b.invalid/', 'https://c.invalid/'];
+    let spurt, avbrutt;
+    const lag = oppf => async (url, valg) => {
+      spurt.push(url);
+      valg.signal.addEventListener('abort', () => avbrutt.push(url));
+      return oppf(url, valg);
+    };
+
+    paastand('fire tjenere i lista, hovedtjeneren først', TegningKart.OVERPASS.length === 4 && /overpass-api\.de/.test(TegningKart.OVERPASS[0]));
+
+    // hovedtjeneren svarer 502 med en gang → neste brukes uten å vente
+    spurt = []; avbrutt = [];
+    global.fetch = lag(url => url === tjenere[0] ? { ok: false, status: 502 } : svarJson(hus));
+    let t0 = Date.now();
+    let linjer = await TegningKart.hentBygninger(B, { tjenere, forskyvning: 5000, ms: 2000 });
+    paastand('502 fra den første: svaret kommer fra den andre', linjer.length === 1 && spurt.join() === tjenere.slice(0, 2).join(), spurt.join());
+    paastand('…og uten å vente på forskyvningen', Date.now() - t0 < 1000, (Date.now() - t0) + ' ms');
+
+    // hovedtjeneren henger → neste startes etter forskyvningen, den første avbrytes
+    spurt = []; avbrutt = [];
+    global.fetch = lag((url, valg) => url === tjenere[0] ? henger(valg) : svarJson(hus));
+    t0 = Date.now();
+    linjer = await TegningKart.hentBygninger(B, { tjenere, forskyvning: 60, ms: 2000 });
+    paastand('henger den første: den andre svarer etter forskyvningen', linjer.length === 1 && spurt.join() === tjenere.slice(0, 2).join(), spurt.join());
+    paastand('…og den som hang, avbrytes', avbrutt.includes(tjenere[0]), avbrutt.join());
+
+    // «runtime error» fra den første teller som feil
+    spurt = []; avbrutt = [];
+    global.fetch = lag(url => url === tjenere[0] ? svarJson({ remark: 'runtime error: timeout', elements: [] }) : svarJson(hus));
+    linjer = await TegningKart.hentBygninger(B, { tjenere, forskyvning: 5000, ms: 2000 });
+    paastand('runtime error fra den første: den andre brukes', linjer.length === 1, spurt.join());
+
+    // alle feiler → én norsk feil, hver tjener spurt én gang
+    spurt = []; avbrutt = [];
+    global.fetch = lag(() => ({ ok: false, status: 503 }));
+    melding = null;
+    try { await TegningKart.hentBygninger(B, { tjenere, forskyvning: 30, ms: 2000 }); }
+    catch (e) { melding = e.message; }
+    await new Promise(r => setTimeout(r, 120));   // la eventuelle tidtakere fyre
+    paastand('alle feiler: én feil som nevner Overpass', !!melding && /Overpass/.test(melding), melding);
+    paastand('…og hver tjener er spurt nøyaktig én gang', spurt.length === 3 && new Set(spurt).size === 3, spurt.join());
   } finally { global.fetch = ekte; }
 
   console.log(`\n${ok} tester ok, ${feil} feil\n`);

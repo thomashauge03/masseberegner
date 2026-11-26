@@ -70,14 +70,20 @@ const TegningKart = (function () {
   // ---------- nettfunksjoner ----------
 
   // Tidsgrensen gjelder hele svaret, også lesingen av innholdet.
+  // `valg.signal` (valgfri) avbryter utenfra – da er det ikke en tidsfeil.
   async function hent(url, valg, tjeneste, ms) {
     const ac = new AbortController();
     const tid = setTimeout(() => ac.abort(), ms || GRENSE_MS);
     const tidsfeil = () => new Error(tjeneste + ' svarte ikke innen 20 sekunder.');
+    const utenfra = valg && valg.signal;
+    if (utenfra) {
+      if (utenfra.aborted) ac.abort();
+      else utenfra.addEventListener('abort', () => ac.abort(), { once: true });
+    }
     try {
       let svar;
       try {
-        svar = await fetch(url, Object.assign({ signal: ac.signal }, valg));
+        svar = await fetch(url, Object.assign({}, valg, { signal: ac.signal }));
       } catch (e) {
         if (e && e.name === 'AbortError') throw tidsfeil();
         throw new Error('Fikk ikke kontakt med ' + tjeneste + '. Sjekk nettforbindelsen.');
@@ -139,20 +145,76 @@ const TegningKart = (function () {
     return alle;
   }
 
-  async function hentBygninger(b) {
-    const q = '[out:json][timeout:25];way["building"](' + [b.minLat, b.minLon, b.maxLat, b.maxLon].join(',') + ');out geom;';
-    const j = await hent('https://overpass-api.de/api/interpreter', {
+  /*
+   * RESERVETJENERE FOR BYGNINGENE.
+   * Hovedtjeneren til Overpass var nede eller svarte etter 40 s en hel dag
+   * (2026-11-25), og da hadde C bare vegene å gå på – som oftest «Fant ikke».
+   * Nå spørres tjenerne forskjøvet: neste startes om den forrige ikke har
+   * svart innen FORSKYVNING_MS, og første gyldige svar vinner. De andre
+   * avbrytes. Alle får bare utsnittet (bbox), aldri noe fra tegningen.
+   * Sjekket fra en nettleser 2026-11-26: alle svarer med CORS «*».
+   */
+  const OVERPASS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter'
+  ];
+  const FORSKYVNING_MS = 6000;
+
+  async function hentBygningerFra(url, q, signal, ms) {
+    const j = await hent(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: 'data=' + encodeURIComponent(q)
-    }, 'Overpass (bygninger)');
+      body: 'data=' + encodeURIComponent(q),
+      signal
+    }, 'Overpass (bygninger)', ms);
     if (j && j.remark && !(j.elements && j.elements.length)) {
       throw new Error('Overpass (bygninger) ga ikke fullt svar: ' + j.remark);
     }
     return lesOverpass(j);
   }
 
-  return { lesNvdb, lesOverpass, lesEiendom, sokeomrade, velgKommune, hentKommunenummer, hentEiendom, hentVeger, hentBygninger, _hent: hent };
+  /** `valg` er for prøvene: `{ tjenere, forskyvning, ms }`. */
+  function hentBygninger(b, valg) {
+    const v = valg || {};
+    const tjenere = v.tjenere || OVERPASS;
+    const forskyvning = v.forskyvning != null ? v.forskyvning : FORSKYVNING_MS;
+    const q = '[out:json][timeout:25];way["building"](' + [b.minLat, b.minLon, b.maxLat, b.maxLon].join(',') + ');out geom;';
+    return new Promise((loes, avvis) => {
+      const kontroller = [], timere = [];
+      let ferdig = false, feilet = 0, startet = 0, sisteFeil = null;
+      const avslutt = () => { ferdig = true; timere.forEach(clearTimeout); kontroller.forEach(k => k.abort()); };
+      // bare den neste i rekka kan startes – en tidtaker og en rask feil
+      // kan begge prøve å starte samme tjener
+      const start = i => {
+        if (ferdig || i >= tjenere.length || i !== startet) return;
+        startet++;
+        const ac = new AbortController();
+        kontroller.push(ac);
+        // svarer ikke denne innen forskyvningen, spørres neste samtidig
+        timere.push(setTimeout(() => start(i + 1), forskyvning));
+        hentBygningerFra(tjenere[i], q, ac.signal, v.ms).then(linjer => {
+          if (ferdig) return;
+          avslutt();
+          loes(linjer);
+        }, e => {
+          if (ferdig) return;
+          feilet++;
+          sisteFeil = e;
+          // feilet den raskt, er det ingen grunn til å vente på forskyvningen
+          start(i + 1);
+          if (feilet >= tjenere.length) {
+            avslutt();
+            avvis(new Error('Ingen av Overpass-tjenerne svarte (' + (sisteFeil && sisteFeil.message) + ')'));
+          }
+        });
+      };
+      start(0);
+    });
+  }
+
+  return { lesNvdb, lesOverpass, lesEiendom, sokeomrade, velgKommune, hentKommunenummer, hentEiendom, hentVeger, hentBygninger, OVERPASS, _hent: hent };
 })();
 
 if (typeof module !== 'undefined') module.exports = TegningKart;
