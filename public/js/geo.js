@@ -79,9 +79,32 @@ const Geo = (() => {
   function soneFraEpsg(kode) { return kode - 25800; }
   function midtmeridian(sonenr) { return sonenr * 6 - 183; }
 
-  /** Grader -> UTM. Returnerer {x: øst, y: nord}. */
-  function tilUtm(lat, lon, sonenr) {
-    const lam0 = midtmeridian(sonenr) * grad;
+  const UTM_PARAM = (sonenr) => ({ lon0: midtmeridian(sonenr), lat0: 0, k0, x0: 500000, y0: 0 });
+
+  /**
+   * Parametrene til planprojeksjonen. UTM: midtmeridian sonenr * 6 - 183,
+   * k0 0,9996, falsk øst 500 000. NTM sone N (Statens kartverk): midtmeridian
+   * N + 0,5 grader, bredde-origo 58 grader, k0 1, falsk øst 100 000 og
+   * falsk nord 1 000 000.
+   */
+  function tmParam(sys) {
+    if (sys && sys.type === 'NTM') return { lon0: sys.sone + 0.5, lat0: 58, k0: 1, x0: 100000, y0: 1000000 };
+    return UTM_PARAM(sys.sone);
+  }
+
+  // Konform breddegrad (xi pa midtmeridianen) for en gitt geografisk bredde
+  function xiMidt(fi) {
+    const sinFi = Math.sin(fi);
+    const t = Math.sinh(Math.atanh(sinFi) - (2 * Math.sqrt(n) / (1 + n)) * Math.atanh((2 * Math.sqrt(n) / (1 + n)) * sinFi));
+    const xi0 = Math.atan(t);
+    let xi = xi0;
+    for (let j = 1; j <= 4; j++) xi += alfa[j - 1] * Math.sin(2 * j * xi0);
+    return xi;
+  }
+
+  /** Grader -> plankoordinater i en vilkarlig transversal Mercator. */
+  function tilTm(lat, lon, p) {
+    const lam0 = p.lon0 * grad;
     const fi = lat * grad;
     const lam = lon * grad - lam0;
 
@@ -95,13 +118,16 @@ const Geo = (() => {
       xi += alfa[j - 1] * Math.sin(2 * j * xi0) * Math.cosh(2 * j * eta0);
       eta += alfa[j - 1] * Math.cos(2 * j * xi0) * Math.sinh(2 * j * eta0);
     }
-    return { x: 500000 + k0 * A_rekt * eta, y: k0 * A_rekt * xi };
+    // Ved bredde-origo ulik 0 trekkes meridianbuen til origoet fra y
+    const buen = p.lat0 ? xiMidt(p.lat0 * grad) : 0;
+    return { x: p.x0 + p.k0 * A_rekt * eta, y: p.y0 + p.k0 * A_rekt * (xi - buen) };
   }
 
-  /** UTM -> grader. Returnerer {lat, lon}. */
-  function fraUtm(x, y, sonenr) {
-    const xi0 = y / (k0 * A_rekt);
-    const eta0 = (x - 500000) / (k0 * A_rekt);
+  /** Plankoordinater i en vilkarlig transversal Mercator -> grader. */
+  function fraTm(x, y, p) {
+    const buen = p.lat0 ? xiMidt(p.lat0 * grad) : 0;
+    const xi0 = (y - p.y0) / (p.k0 * A_rekt) + buen;
+    const eta0 = (x - p.x0) / (p.k0 * A_rekt);
 
     let xi = xi0, eta = eta0;
     for (let j = 1; j <= 4; j++) {
@@ -113,8 +139,20 @@ const Geo = (() => {
     for (let j = 1; j <= 4; j++) fi += delta[j - 1] * Math.sin(2 * j * khi);
 
     const lam = Math.atan2(Math.sinh(eta), Math.cos(xi));
-    return { lat: fi / grad, lon: midtmeridian(sonenr) + lam / grad };
+    return { lat: fi / grad, lon: p.lon0 + lam / grad };
   }
+
+  /** Grader -> UTM. Returnerer {x: øst, y: nord}. */
+  function tilUtm(lat, lon, sonenr) { return tilTm(lat, lon, UTM_PARAM(sonenr)); }
+
+  /** UTM -> grader. Returnerer {lat, lon}. */
+  function fraUtm(x, y, sonenr) { return fraTm(x, y, UTM_PARAM(sonenr)); }
+
+  /** Grader -> plan i valgt system ({type:'UTM'|'NTM', sone}). Returnerer {x: øst, y: nord}. */
+  function tilPlan(lat, lon, sys) { return tilTm(lat, lon, tmParam(sys)); }
+
+  /** Plan i valgt system -> grader. Returnerer {lat, lon}. */
+  function fraPlan(x, y, sys) { return fraTm(x, y, tmParam(sys)); }
 
   /**
    * Punktmalestokk i UTM-planet. Verdi > 1 betyr at kartet strekker
@@ -143,7 +181,7 @@ const Geo = (() => {
     return (1 / k) * (1 + h / R);
   }
 
-  return { sone, epsg, soneFraEpsg, midtmeridian, tilUtm, fraUtm, malestokk, bakkefaktor };
+  return { sone, epsg, soneFraEpsg, midtmeridian, tilUtm, fraUtm, tmParam, tilPlan, fraPlan, malestokk, bakkefaktor };
 })();
 
 if (typeof module !== 'undefined') module.exports = Geo;

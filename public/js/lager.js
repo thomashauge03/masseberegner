@@ -212,8 +212,9 @@ const Lager = {
 
   /* ---------------- filer ---------------- */
 
+  /** `innhold`: en tekst, eller en liste med biter (blir aldri én stor tekst i minnet). */
   lastNed(navn, innhold) {
-    const blob = new Blob([innhold], { type: 'application/json;charset=utf-8' });
+    const blob = new Blob(Array.isArray(innhold) ? innhold : [innhold], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = navn;
@@ -221,16 +222,28 @@ const Lager = {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   },
 
+  /** Tegningenes PDF-byte med i eksporten. Svikter lageret, eksporteres bare opplysningene. */
+  async _medTegninger(data) {
+    if (typeof Tegningslager === 'undefined') return data;
+    try { return await Tegningslager.leggVed(data); } catch (e) { return data; }
+  },
+
   async eksporter(navn) {
     const data = await this.hent(navn);
     if (!data) return;
-    this.lastNed(filnavn(navn) + '.massekalk.json', JSON.stringify(data, null, 1));
+    this.lastNed(filnavn(navn) + '.massekalk.json', JSON.stringify(await this._medTegninger(data), null, 1));
   },
 
   /**
    * Alle prosjektene i én fil. Et prosjekt som ikke lot seg hente, legges ikke
    * i fila som `null` – det ble telt med som eksportert, og importen hoppet
    * over det uten et ord – men står i svaret, så det kan sies.
+   *
+   * TEGNINGENE LIGGER ÉN GANG, ØVERST I FILA (`_tegningsfiler`, id → base64).
+   * Importerte kopier av et prosjekt deler id med tegningene sine; med bytene
+   * inne i hvert prosjekt kom den samme PDF-en med flere ganger, og alt ble
+   * bygd til én tekst – nok til å sprenge minnet på et nettbrett. Fila lages
+   * av biter (`Blob`), så hver PDF bare finnes som sin egen tekst.
    *
    * @returns {Promise<{antall:number, mangler:string[]}>}
    */
@@ -245,10 +258,22 @@ const Lager = {
     /* Lot ingen seg hente, lages det ingen fil: en sikkerhetskopi uten et
        eneste prosjekt i, lastet ned som om alt gikk bra, er verre enn ingen. */
     if (!alle.length && liste.length) return { antall: 0, mangler };
-    this.lastNed(
-      'massekalk-alle-prosjekt-' + new Date().toISOString().slice(0, 10) + '.json',
-      JSON.stringify({ massekalk: 1, eksportert: new Date().toISOString(), prosjekter: alle }, null, 1)
-    );
+    const biter = ['{"massekalk":1,"eksportert":', JSON.stringify(new Date().toISOString()),
+      ',"prosjekter":', JSON.stringify(alle, null, 1), ',"_tegningsfiler":{'];
+    if (typeof Tegningslager !== 'undefined' && Tegningslager.tilgjengelig()) {
+      const ider = new Set();
+      for (const p of alle) for (const t of (p && p.tegninger) || []) if (t && t.id != null) ider.add(String(t.id));
+      let forste = true;
+      for (const id of ider) {
+        let b = null;
+        try { b = await Tegningslager.hent(id); } catch (e) { b = null; }   // en fil som ikke lot seg hente, stopper ikke eksporten
+        if (!b) continue;
+        biter.push((forste ? '' : ',') + JSON.stringify(id) + ':"', Tegningslager._tilBase64(b), '"');
+        forste = false;
+      }
+    }
+    biter.push('}}');
+    this.lastNed('massekalk-alle-prosjekt-' + new Date().toISOString().slice(0, 10) + '.json', biter);
     return { antall: alle.length, mangler };
   },
 
@@ -260,6 +285,20 @@ const Lager = {
     const tekst = await fil.text();
     const data = JSON.parse(tekst);
     const prosjekter = Array.isArray(data.prosjekter) ? data.prosjekter : [data];
+    /* Tegningene i en samlefil ligger én gang, øverst (`_tegningsfiler`); i en
+       enkelt fil, og i eldre samlefiler, ligger de i hvert prosjekt (taUt). */
+    const felles = Array.isArray(data.prosjekter) && data._tegningsfiler && typeof data._tegningsfiler === 'object'
+      ? data._tegningsfiler : null;
+    const lagtInn = new Set();
+    const lagreFelles = async p => {
+      if (!felles || typeof Tegningslager === 'undefined' || !Tegningslager.tilgjengelig()) return;
+      for (const t of (p && p.tegninger) || []) {
+        const id = t && t.id != null ? String(t.id) : null;
+        if (!id || lagtInn.has(id) || typeof felles[id] !== 'string') continue;
+        try { await Tegningslager.lagre(id, Tegningslager._fraBase64(felles[id])); lagtInn.add(id); }
+        catch (e) { /* metadata beholdes; panelet ber om fila */ }
+      }
+    };
     const lagt = [];
     /* ETT PROSJEKT SOM IKKE LOT SEG LAGRE, STOPPER IKKE RESTEN. Her kastet
        første feil hele importen midt i fila – de foran var alt lagt inn, men
@@ -280,6 +319,8 @@ const Lager = {
         let n = 2;
         while (await this.hent(navn)) navn = `${grunn} (${n++})`;
         p.navn = navn;
+        if (typeof Tegningslager !== 'undefined') await Tegningslager.taUt(p);
+        await lagreFelles(p);
         await this.lagre(navn, p);
         lagt.push(navn);
       } catch (e) {

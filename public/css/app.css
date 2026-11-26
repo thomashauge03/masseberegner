@@ -1369,6 +1369,80 @@ table.avvikliste tr.utenfor td { color: var(--data-skjaering); font-weight: 600;
   .kartlagpanel .kartbrikke { min-height: 40px; }
 }
 
+/* ── tegningene over kartet ─────────────────────────────
+   Panelet står under lagvelgeren og har samme drakt. Knappen står til høyre
+   som før; panelene under den holder teksten til venstre. */
+.kartlag { text-align: right; }
+.kartlagpanel, .tegningpanel { text-align: left; }
+.tegningpanel {
+  margin-top: 4px; width: 260px; max-height: 45vh; overflow: auto;
+  background: var(--flate-opp); border: 2px solid var(--kant-sterk);
+  padding: 9px; box-shadow: 4px 4px 0 0 rgba(0,0,0,.4);
+  font-size: 12px; color: var(--blekk);
+}
+.tegningpanel.skjult { display: none; }
+.tegningrad { border-top: 1px solid var(--kant); padding: 7px 0 2px; }
+.tegningpanel > .kartlagtittel + .tegningrad { border-top: 0; padding-top: 0; }
+.tegningradhode { display: flex; align-items: center; gap: 6px; }
+.tegningnavn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; cursor: pointer; }
+.tegningnavn input { accent-color: var(--hm-raud); vertical-align: -2px; }
+.tegningkvalitet { flex: none; font-size: 10px; font-weight: 700; padding: 1px 5px; border: 1px solid currentColor; }
+.tegningkvalitet.god { color: var(--hm-gron); }
+.tegningkvalitet.usikker { color: var(--hm-gul); }
+.tegningkvalitet.fantikke { color: var(--raud); }
+.tegningpanel input[type=range] { width: 100%; margin: 6px 0 2px; accent-color: var(--hm-raud); }
+.tegningknapper { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.tegningknapper .knapp { white-space: nowrap; }
+.tegningknapper .knapp[aria-pressed="true"] { background: var(--hm-raud); border-color: var(--hm-raud); color: #fff; }
+.tegningvelg { white-space: normal; text-align: left; margin-top: 4px; }
+.tegningkilde { margin-top: 4px; font-size: 11px; color: var(--blekk-svak); }
+.tegningmelding { margin-top: 4px; font-size: 11px; color: var(--blekk-svak); }
+.tegningmelding.feil { color: var(--raud); font-weight: 600; margin-bottom: 6px; }
+.tegningsidevelger { margin-bottom: 6px; }
+/* Bildet selv: transformen (matrix) settes av L.TegningLag. */
+.leaflet-tegning-pane img.tegningbilde {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0;
+  max-width: none !important; max-height: none !important;
+  user-select: none; -webkit-user-drag: none; pointer-events: none;
+}
+.leaflet-tegning-pane img.tegningbilde.dragbar { cursor: move; }
+.leaflet-tegning-pane img.tegningbilde.drar { cursor: grabbing; }
+.tegninghandtak {
+  position: absolute; left: 0; top: 0; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+  border-radius: 50%; background: var(--hm-raud); border: 2px solid var(--hm-svart);
+  cursor: grab; pointer-events: auto;
+}
+/* B – To punkter: lupa, merkene og kartet mens punktene klikkes */
+.tegningklikker, .tegningklikker * { cursor: crosshair !important; }
+#tegningLupe {
+  position: fixed; left: 12px; bottom: 36px; z-index: 1200;
+  width: min(560px, calc(100vw - 24px)); background: var(--flate-opp);
+  border: 2px solid var(--kant-sterk); box-shadow: 4px 4px 0 0 rgba(0,0,0,.4);
+  font-size: 12px; color: var(--blekk); text-align: left;
+}
+.tegningLupetopp { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--kant); }
+.tegningLupetekst { flex: 1; min-width: 0; font-weight: 600; }
+.tegningLupevindu {
+  position: relative; height: min(380px, 45vh); overflow: hidden; background: #fff;
+  cursor: crosshair; touch-action: none; user-select: none;
+}
+.tegningLupebilde {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none !important; max-height: none !important;
+  pointer-events: none; -webkit-user-drag: none; image-rendering: auto;
+}
+.tegningmerke {
+  display: flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+  border-radius: 50%; background: var(--hm-raud); border: 2px solid var(--hm-svart); color: #fff;
+  font-size: 12px; font-weight: 700; line-height: 1; pointer-events: none;
+}
+.tegningLupevindu .tegningmerke { position: absolute; transform: translate(-50%, -50%); }
+.tegninghjelp { color: var(--blekk); font-weight: 600; }
+/* C – Automatisk: framdriftslinja mens søket går */
+.tegningleter progress { display: block; width: 100%; height: 6px; margin-top: 3px; accent-color: var(--hm-raud); }
+@media (pointer: coarse) {
+  .tegninghandtak { width: 28px; height: 28px; margin: -14px 0 0 -14px; }
+}
+
 /* ── verktøylinjene skal ikkje ete panelet ──────────────
    Målt på 1280 px: alle tre verktøylinjene brøyt over TRE rader, og hodet tok
    34 % av profilpanelet og 31 % av tverrpanelet. To ting gjorde det:

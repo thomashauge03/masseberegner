@@ -143,6 +143,7 @@ const App = {
     this.vprofil = new Vertikalprofil(this.vipForLinja());
     this.malTilSkjema();
     Kart.tegn();
+    TegningUI.vis(this.P);            // tegningene følger angrepunktet; det som alt er lest, gjenbrukes
     this.visSonderinger();
     this.visLinjetabell();
     this.visHoydetabell();
@@ -193,7 +194,8 @@ const App = {
       fjell: { standarddybde: 0.5, rekkevidde: 60, strekninger: [], punkter: [], soner: [] },
       tverrfall: [],            // egne fall per profil, satt i tverrprofilet
       profilAvstand: 5,
-      bakkekorreksjon: true
+      bakkekorreksjon: true,
+      tegninger: []             // PDF-tegninger som underlag – bare opplysningene; bytene ligger i Tegningslager
     };
   },
 
@@ -2565,6 +2567,7 @@ const App = {
     /* Tverrfallslista er flyttet til anlegget – se klargjorProsjekt. Her sto en
        linje som opprettet den på prosjektet igjen, og siden aksessoren har
        samme navn, skrev den rett inn i det aktive anlegget ved hver åpning. */
+    if (!Array.isArray(P.tegninger)) P.tegninger = [];
     return P;
   },
 
@@ -2637,6 +2640,7 @@ const App = {
 
     this.P = this.nyttProsjekt();
     Kart.init(this);
+    TegningUI.init(this);
     Lengdeprofil.init(this);
     Tverrprofil.init(this);
     Tomteprofil.init(this);
@@ -2665,6 +2669,8 @@ const App = {
       const liste = await Lager.saFrø();
       if (liste.length) this.status(`Klar. ${liste.length} lagrede prosjekt – trykk «Åpne».`);
     } catch (e) { /* uten lager virker programmet fortsatt, bare uten lagring */ }
+    // tegningsbyte etter slettede tegninger og prosjekt (se TegningUI.ryddLager)
+    TegningUI.ryddLager().catch(() => { /* neste gang */ });
   },
 
   status(t) {
@@ -7949,9 +7955,13 @@ const App = {
      den lante. */
   autolagringPause: 0,
 
-  /** Har prosjektet noe i det hele tatt – en veglinje, en tomt eller innmålte rør? */
+  /** Har prosjektet noe i det hele tatt – en veglinje, en tomt, innmålte rør eller en tegning? */
   harInnhold() {
-    if (!this.P || !this.P.anlegg) return false;
+    if (!this.P) return false;
+    /* En tegning er innhold: et prosjekt med bare tegninger i ble ellers aldri
+       autolagret, og man ble ikke spurt før det ble byttet bort. */
+    if ((this.P.tegninger || []).length) return true;
+    if (!this.P.anlegg) return false;
     /* Uten rørene her ble et prosjekt med bare rør aldri autolagret: det så
        tomt ut, og alt man hadde importert og rettet ventet på en lagring som
        ikke kom. */
@@ -8087,7 +8097,11 @@ const App = {
     const fil = innhold.querySelector('#dlgFil');
     innhold.querySelector('#dlgImport').onclick = () => fil.click();
     innhold.querySelector('#dlgEksportAlle').onclick = async () => {
-      const { antall, mangler } = await Lager.eksporterAlle();
+      let svar;
+      // med mange tegninger kan fila bli for stor for minnet (nettbrett) – det skal sies, ikke svelges
+      try { svar = await Lager.eksporterAlle(); }
+      catch (e) { this.status('Klarte ikke eksportere alle prosjektene: ' + ((e && e.message) || e)); return; }
+      const { antall, mangler } = svar;
       if (!antall && mangler.length) {
         this.status(`Ingen av de ${mangler.length} prosjektene lot seg hente – det er ikke laget noen fil`);
         return;
@@ -8185,8 +8199,15 @@ const App = {
     this._lagretSom = JSON.stringify(this.P);   // nettopp hentet - alt er lagret
     this._aapnetSom = this.P.navn;              // navnet det ligger lagret under
     this.visLagretMerke();
+    /* Tegningene leses fra Tegningslager og legges i kartet. Ikke ventet på:
+       prosjektet står klart, og tegningene kommer når de er lest
+       (`TegningUI.klar`). */
+    TegningUI.vis(this.P);
     // historikken hører til ett prosjekt - Angre skal ikke føre deg til det forrige
     this.tomHistorikk();
+    /* Tegningsbyte som ingen prosjekt bruker lenger, ryddes nå (angrelista er
+       tom). Ikke ventet på, og den sletter ingenting når den er i tvil. */
+    TegningUI.ryddLager().catch(() => { /* neste gang */ });
     this.malTilSkjema();
     await this.oppdater();
     if (this.erRor()) { if (Kart.zoomTilRor) Kart.zoomTilRor(); } else Kart.zoomTilLinje();
@@ -8245,6 +8266,7 @@ const App = {
       this._lagretSom = '';
       this._aapnetSom = null;             // et nytt prosjekt eier ingen navn enna
       Kart.tegn();
+      TegningUI.vis(this.P);              // tegningene fra det forrige prosjektet ut av kartet
       id('prosjektnavn').value = this.P.navn;
       id('prosjektnavn').select();
       this.malTilSkjema();

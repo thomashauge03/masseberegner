@@ -625,7 +625,14 @@
           <div id="bakgrunnsvalg" class="kartknapper" role="radiogroup" aria-label="Bakgrunnskart"></div>
           <div class="kartlagtittel">Vis i tillegg</div>
           <div id="overleggsvalg" class="kartbrikker"></div>
+          <!-- TEGNINGER: konsulentens PDF som et halvgjennomsiktig bilde over
+               kartet – en siktepinne, ikke grunnlag for noe – se TegningUI. -->
+          <div class="kartlagtittel">Tegninger</div>
+          <div class="kartknapper"><button id="tegningknapp" class="kartknapp" type="button"
+               title="Legg en PDF-tegning over kartet. Den endrer ingen høyder eller masser.">Tegning…</button></div>
+          <input type="file" id="tegningFil" accept=".pdf" hidden>
         </div>
+        <div id="tegningpanel" class="tegningpanel skjult" aria-label="Tegninger over kartet"></div>
       </div>
       <!-- KARTET HAR IKKE PANELHODE.
            Et panelhode er en 40 px høy stripe over hele bredden som ikke viser
@@ -1403,6 +1410,11 @@
 <script src="js/pdfimport.js"></script>
 <script src="js/eksport.js"></script>
 <script src="js/geo.js"></script>
+<script src="js/tegning.js"></script>
+<script src="js/tegningmatch.js"></script>
+<script src="js/tegningkart.js"></script>
+<script src="js/tegningslager.js"></script>
+<script src="js/tegningpdf.js"></script>
 <script src="js/plassdeling.js"></script>
 <script src="js/linjeforing.js"></script>
 <script src="js/vertikalprofil.js"></script>
@@ -1434,6 +1446,8 @@
 <script src="js/groft.js"></script>
 <script src="js/prosjektform.js"></script>
 <script src="js/ui-kart.js"></script>
+<script src="js/tegninglag.js"></script>
+<script src="js/ui-tegning.js"></script>
 <script src="js/ui-lengdeprofil.js"></script>
 <script src="js/ui-tverrprofil.js"></script>
 <script src="js/ui-tomtprofil.js"></script>

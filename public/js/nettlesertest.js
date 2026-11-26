@@ -201,7 +201,7 @@ const Nettlesertest = {
       'automatiskeNaboer', 'skisseSkraaninger', 'arealdekkePaaModellen',
       'grensesnittbredder', 'panelhoder',
       'tomt', 'tomteksport', 'tomterydding', 'tomtsnittOverbygning',
-      'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag',
+      'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag', 'tegningLager', 'tegningPdf', 'tegningA', 'tegningB', 'tegningC',
       'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett',
       'rorProfil', 'ror3d', 'rorRapport', 'rorPdf', 'rorForklaring',
       'groftBeregning', 'groftFane', 'groftKoder', 'groftVerktoy', 'groftKnutepunkt', 'groftProfil', 'groft3d',
@@ -260,6 +260,11 @@ const Nettlesertest = {
          neste prøven opp i det, men kjøres `tomt` alene (`kjor(['tomt'])`),
          er det ingen neste. */
       App.visAnleggsvelger();
+      /* Tegningene i kartet følger prosjektet tilbake – en prøvetegning skal
+         ikke bli liggende over brukerens kart. */
+      if (typeof TegningUI !== 'undefined') {
+        try { await TegningUI.vis(App.P); } catch (e) { /* tegnes ved neste åpning */ }
+      }
       this.sjekk('prosjektet står igjen slik det var før testen',
         JSON.stringify(App.P) === foerProsjekt);
     }
@@ -8889,6 +8894,985 @@ const Nettlesertest = {
     }
   },
 
+  /** Tegningene: PDF-bytene bor i en egen database og følger med i eksporten. */
+  async tegningLager() {
+    const id = 'prove-' + Math.random().toString(36).slice(2);
+    const ekte = { liste: Lager.liste, lastNed: Lager.lastNed, eksporterAlle: Lager.eksporterAlle };
+    const prosjekter = [];
+    try {
+      this.sjekk('Tegningslager finnes', typeof Tegningslager !== 'undefined');
+      this.sjekk('IndexedDB er tilgjengelig', Tegningslager.tilgjengelig());
+      const bytes = new Uint8Array(1000);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+      const likt = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+
+      await Tegningslager.lagre(id, bytes);
+      this.sjekk('1000 byte kommer tilbake byte for byte', likt(await Tegningslager.hent(id), bytes));
+      this.sjekk('en ukjent id gir null', (await Tegningslager.hent(id + '-finnes-ikke')) === null);
+
+      const prosjekt = { navn: 'x', tegninger: [{ id, navn: 'a.pdf' }] };
+      const med = await Tegningslager.leggVed(prosjekt);
+      this.sjekk('leggVed gir base64 for tegningen', typeof (med._tegningsfiler || {})[id] === 'string');
+      this.sjekk('leggVed rører ikke originalen', !('_tegningsfiler' in prosjekt));
+      const dek = med._tegningsfiler && med._tegningsfiler[id]
+        ? Uint8Array.from(atob(med._tegningsfiler[id]), c => c.charCodeAt(0)) : null;
+      this.sjekk('base64 dekodes til de samme bytene', likt(dek, bytes));
+
+      await Tegningslager.slett(id);
+      this.sjekk('slett fjerner fila', (await Tegningslager.hent(id)) === null);
+
+      const kopi = JSON.parse(JSON.stringify(med));
+      await Tegningslager.taUt(kopi);
+      this.sjekk('taUt fjerner feltet fra prosjektet', !('_tegningsfiler' in kopi));
+      this.sjekk('taUt legger bytene tilbake i lageret', likt(await Tegningslager.hent(id), bytes));
+
+      /* EKSPORTER ALLE: hver PDF én gang, øverst i fila. To lagrede prosjekt
+         deler tegningen (som en importert kopi gjør); lista og nedlastingen er
+         byttet ut, så bare prøveprosjektene er med og ingen fil lastes ned. */
+      const ts = Date.now(), nA = '__test_eksport_a_' + ts, nB = '__test_eksport_b_' + ts;
+      prosjekter.push(nA, nB);
+      const pr = n => ({ navn: n, ip: [], tegninger: [{ id, navn: 'a.pdf' }] });
+      await Lager.lagre(nA, pr(nA));
+      await Lager.lagre(nB, pr(nB));
+      let biter = null;
+      Lager.liste = async () => [{ navn: nA }, { navn: nB }];
+      Lager.lastNed = (n, innhold) => { biter = innhold; };
+      const svar = await Lager.eksporterAlle();
+      Lager.liste = ekte.liste; Lager.lastNed = ekte.lastNed;
+      const tekst = Array.isArray(biter) ? biter.join('') : String(biter);
+      let fila = null;
+      try { fila = JSON.parse(tekst); } catch (e) { fila = null; }
+      const b64 = Tegningslager._tilBase64(bytes);
+      this.sjekk('eksporter alle: to prosjekt, fila bygd av biter og lesbar som JSON',
+        svar.antall === 2 && Array.isArray(biter) && !!fila && fila.prosjekter.length === 2, svar.antall + ' / ' + typeof biter);
+      this.sjekk('eksporter alle: PDF-en ligger én gang, øverst i fila', !!fila && Object.keys(fila._tegningsfiler || {}).join() === id
+        && tekst.split(b64).length === 2 && fila.prosjekter.every(p => !('_tegningsfiler' in p)),
+        fila && Object.keys(fila._tegningsfiler || {}).length + ' filer, ' + (tekst.split(b64).length - 1) + ' kopier');
+
+      // importen: tegningen fra toppen av samlefila legges i lageret igjen
+      await Tegningslager.slett(id);
+      await Lager.slett(nA); await Lager.slett(nB);
+      const lagt = await Lager.importer(new File([tekst], 'alle.json', { type: 'application/json' }));
+      prosjekter.push(...lagt);
+      this.sjekk('importen tar begge prosjektene fra samlefila', lagt.length === 2 && !(lagt.feil || []).length, JSON.stringify(lagt));
+      this.sjekk('og legger PDF-en fra toppen av fila i lageret', likt(await Tegningslager.hent(id), bytes));
+      const inn = lagt[0] ? await Lager.hent(lagt[0]) : null;
+      this.sjekk('og prosjektet har ikke bytene i seg', !!inn && !('_tegningsfiler' in inn) && (inn.tegninger || [])[0].id === id);
+
+      // feiler eksporten (for stor for minnet), sies det i statuslinja
+      await App.apneDialog();
+      Lager.eksporterAlle = async () => { throw new Error('tomt for minne'); };
+      const knapp = document.getElementById('dlgEksportAlle');
+      if (knapp) knapp.click();
+      await this.vent(50);
+      Lager.eksporterAlle = ekte.eksporterAlle;
+      document.getElementById('dialog').classList.add('skjult');
+      this.sjekk('en eksport som feiler, sies i statuslinja',
+        String(App._sisteStatus || '').includes('Klarte ikke eksportere alle prosjektene: tomt for minne'), App._sisteStatus);
+    } catch (e) {
+      this.sjekk('tegningsprøven kom seg gjennom', false, e.message);
+    } finally {
+      Object.assign(Lager, ekte);
+      try { await Tegningslager.slett(id); } catch (e) { /* ryddet fra før */ }
+      for (const n of prosjekter) { try { await Lager.slett(n); } catch (e) { /* ryddet fra før */ } }
+    }
+  },
+
+  /**
+   * Samler id-ene en prøve lagrer i Tegningslager, så `rydd()` kan slette dem
+   * etterpå. Ellers ble prøvenes PDF-er liggende i brukerens egen database.
+   */
+  _fangTegningsider() {
+    const ider = new Set(), ekte = Tegningslager.lagre;
+    Tegningslager.lagre = function (id, bytes) { ider.add(String(id)); return ekte.call(this, id, bytes); };
+    return {
+      ider,
+      async rydd() {
+        if (Tegningslager.lagre !== ekte) Tegningslager.lagre = ekte;
+        for (const id of ider) { try { await Tegningslager.slett(id); } catch (e) { /* ryddet fra før */ } }
+      }
+    };
+  },
+
+  /**
+   * Bygger en ukomprimert PDF 1.5 til prøvene. `sider`: [{bredde, hoyde,
+   * lag:[{navn, linjer:[[[u,v],…]], tykkelse?}], tekst:[string]}]. u,v er
+   * viewport-punkter (v nedover); de gjøres om til PDF-rom (y oppover) her.
+   * Hvert lag ligger som `/OC /ocN BDC … EMC`; teksten er Helvetica (WinAnsi).
+   */
+  lagTestPdf(spes) {
+    const sider = spes.sider;
+    const lag = [];                        // alle lag på tvers av sider, med globalt nr
+    const objekter = [];                   // objekter[i] = innholdet til objekt i+1
+    const nytt = innhold => { objekter.push(innhold); return objekter.length; };
+    const tall = v => String(Math.round(v * 1000) / 1000);
+    const esc = s => s.replace(/[\\()]/g, m => '\\' + m);
+
+    const katalog = nytt(null), sideliste = nytt(null), font = nytt(
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    const sideObj = [];
+    for (const s of sider) {
+      const eier = {};
+      let strøm = '';
+      for (const l of (s.lag || [])) {
+        let nr = lag.findIndex(x => x.navn === l.navn);
+        if (nr < 0) { lag.push({ navn: l.navn, obj: nytt('<< /Type /OCG /Name (' + esc(l.navn) + ') >>') }); nr = lag.length - 1; }
+        eier['oc' + nr] = lag[nr].obj;
+        strøm += '/OC /oc' + nr + ' BDC\n' + tall(l.tykkelse || 2) + ' w\n';
+        for (const linje of l.linjer || []) {
+          strøm += linje.map((p, i) => tall(p[0]) + ' ' + tall(s.hoyde - p[1]) + (i ? ' l' : ' m')).join('\n') + '\nS\n';
+        }
+        strøm += 'EMC\n';
+      }
+      (s.tekst || []).forEach((t, i) => {
+        strøm += 'BT /F1 12 Tf 20 ' + tall(20 + i * 16) + ' Td (' + esc(t) + ') Tj ET\n';
+      });
+      const innh = nytt(null);
+      objekter[innh - 1] = '<< /Length ' + strøm.length + ' >>\nstream\n' + strøm + 'endstream';
+      const props = Object.keys(eier).map(k => '/' + k + ' ' + eier[k] + ' 0 R').join(' ');
+      sideObj.push(nytt('<< /Type /Page /Parent ' + sideliste + ' 0 R /MediaBox [0 0 ' + tall(s.bredde) + ' ' + tall(s.hoyde) +
+        '] /Contents ' + innh + ' 0 R /Resources << /Font << /F1 ' + font + ' 0 R >> /Properties << ' + props + ' >> >> >>'));
+    }
+    objekter[sideliste - 1] = '<< /Type /Pages /Count ' + sideObj.length + ' /Kids [' + sideObj.map(n => n + ' 0 R').join(' ') + '] >>';
+    const ref = lag.map(l => l.obj + ' 0 R').join(' ');
+    objekter[katalog - 1] = '<< /Type /Catalog /Pages ' + sideliste + ' 0 R /OCProperties << /OCGs [' + ref +
+      '] /D << /Order [' + ref + '] /ON [' + ref + '] >> >> >>';
+
+    // Alt er ASCII/latin1, så ett tegn = ett byte og forskyvningene stemmer
+    let ut = '%PDF-1.5\n';
+    const forskyvning = [];
+    objekter.forEach((o, i) => { forskyvning.push(ut.length); ut += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
+    const xref = ut.length;
+    ut += 'xref\n0 ' + (objekter.length + 1) + '\n0000000000 65535 f \n' +
+      forskyvning.map(f => String(f).padStart(10, '0') + ' 00000 n \n').join('') +
+      'trailer\n<< /Size ' + (objekter.length + 1) + ' /Root ' + katalog + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+    const bytes = new Uint8Array(ut.length);
+    for (let i = 0; i < ut.length; i++) bytes[i] = ut.charCodeAt(i) & 255;
+    return bytes;
+  },
+
+  /** Lese og tegne PDF-en: lag, tekst, skjulte lag og feilmeldinger. */
+  async tegningPdf() {
+    try {
+      this.sjekk('TegningPdf finnes', typeof TegningPdf !== 'undefined');
+      const B = 1190, H = 842;
+      const bytes = this.lagTestPdf({ sider: [
+        { bredde: B, hoyde: H, tekst: ['Målestokk=1:200'], lag: [
+          { navn: 'X|K--DI---05010--Bygning', tykkelse: 4, linjer: [[[500, 350], [700, 350], [700, 500], [500, 500], [500, 350]]] },
+          { navn: 'AV_Ramme', tykkelse: 4, linjer: [[[2, 2], [B - 2, 2], [B - 2, H - 2], [2, H - 2], [2, 2]]] }
+        ] },
+        { bredde: B, hoyde: H, tekst: ['Side to'], lag: [] }
+      ] });
+      const { doc, sider } = await TegningPdf.apne(bytes);
+      this.sjekk('PDF-en har 2 sider', sider === 2, sider);
+      const lag = await TegningPdf.lagnavn(doc);
+      this.sjekk('lagnavn gir begge lagene', lag.includes('X|K--DI---05010--Bygning') && lag.includes('AV_Ramme'), JSON.stringify(lag));
+      const tekster = await TegningPdf.tekster(doc, 1);
+      this.sjekk('teksten inneholder målestokken', tekster.some(t => /M.{1,3}lestokk=1:(\d+)/.test(t)), JSON.stringify(tekster));
+      const v = TegningPdf.velgLag(lag);
+      this.sjekk('velgLag skjuler AV_Ramme', v.skjul.join() === 'AV_Ramme', JSON.stringify(v));
+
+      const t = await TegningPdf.tegn(doc, 1, { skjul: ['AV_Ramme'], bare: null, maksPx: 4096, mPerPx: null });
+      this.sjekk('lengste side ≤ 4096', Math.max(t.lerret.width, t.lerret.height) <= 4096, t.lerret.width + '×' + t.lerret.height);
+      this.sjekk('bredde og høyde er punktene', Math.abs(t.bredde - B) < 1 && Math.abs(t.hoyde - H) < 1, t.bredde + '×' + t.hoyde);
+      const pl = { uc: B / 2, vc: H / 2, s: 1 };
+      const p = TegningPdf.strekpunkter(t.lerret, t.skala, pl);
+      const kant = p.filter(q => Math.abs(q.x) > B / 2 - 10 || Math.abs(q.y) > H / 2 - 10).length;
+      this.sjekk('ingen mørke piksler langs kanten når rammen er skjult', kant === 0, kant);
+      const midt = p.filter(q => q.x > -100 && q.x < 100 && q.y > -160 && q.y < 0).length;
+      this.sjekk('kvadratet er med', p.length > 0 && midt > 0, p.length);
+      const kv = p.filter(q => q.x > -150 && q.x < 150 && q.y > -200 && q.y < 100);   // uten teksten nede til venstre
+      const xs = kv.map(q => q.x), ys = kv.map(q => q.y);
+      this.sjekk('kvadratets midte regnes om til meter, y opp',
+        Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - 5) < 2 && Math.abs((Math.min(...ys) + Math.max(...ys)) / 2 - (421 - 425)) < 2,
+        Math.min(...xs) + '..' + Math.max(...xs) + ' / ' + Math.min(...ys) + '..' + Math.max(...ys));
+
+      const m = await TegningPdf.tegn(doc, 1, { skjul: [], bare: null, maksPx: 4096, mPerPx: null });
+      const pm = TegningPdf.strekpunkter(m.lerret, m.skala, pl);
+      this.sjekk('med rammen synlig finnes mørke piksler langs kanten',
+        pm.some(q => Math.abs(q.x) > B / 2 - 10 || Math.abs(q.y) > H / 2 - 10));
+      const b = await TegningPdf.tegn(doc, 1, { skjul: [], bare: ['AV_Ramme'], maksPx: 4096, mPerPx: null });
+      const pb = TegningPdf.strekpunkter(b.lerret, b.skala, pl);
+      this.sjekk('bare: kvadratet er borte når bare rammen vises', !pb.some(q => Math.abs(q.x) < 100 && Math.abs(q.y) < 100));
+      for (const l of [t, m, b]) l.lerret.width = l.lerret.height = 0;
+      TegningPdf.slipp(doc);                      // workeren til dokumentet gis tilbake
+
+      let melding = null;
+      try { await TegningPdf.apne(new Uint8Array([1, 2, 3])); } catch (e) { melding = e.message; }
+      this.sjekk('ikke-PDF gir «Fila er ikke en PDF»', melding === 'Fila er ikke en PDF', melding);
+    } catch (e) {
+      this.sjekk('PDF-prøven kom seg gjennom', false, e.message);
+    }
+  },
+
+  /**
+   * Tegningen som lag i kartet, panelet og A – Omtrent, så dra.
+   * Bare oppdiktede tegninger; ingen nett utover PDF-leseren (eiendom og
+   * stedsnavn er byttet ut med noe som kaster, og blir ikke spurt).
+   */
+  async tegningA() {
+    const foer = JSON.stringify(App.P);
+    const kart = Kart.kart, utsnitt = { c: kart.getCenter(), z: kart.getZoom() }, modusFoer = Kart.modus;
+    const navn = '__test_tegning_' + Date.now();
+    const PT = 0.0254 / 72, B = 1190, H = 842;
+    const nett = { knr: TegningKart.hentKommunenummer, eiendom: TegningKart.hentEiendom, sok: TegningUI && TegningUI._sok };
+    let nettkall = 0;
+    const ingenNett = async () => { nettkall++; throw new Error('ingen nett i prøven'); };
+    const lagPdf = (tekst, sider = 1) => this.lagTestPdf({ sider: Array.from({ length: sider }, (_, i) => ({
+      bredde: B, hoyde: H, tekst: i ? ['Side to'] : tekst,
+      lag: [{ navn: 'C-Ledning', tykkelse: 3, linjer: [[[200, 200], [990, 200], [990, 640], [200, 640], [200, 200]], [[200, 200], [990, 640]]] }]
+    })) });
+    const fil = (bytes, n) => new File([bytes], n, { type: 'application/pdf' });
+    const panel = () => document.getElementById('tegningpanel');
+    const tekst = () => (panel() ? panel().textContent : '');
+    const nyttProsjekt = async () => { App.P = App.nyttProsjekt(); App.P.navn = navn; await TegningUI.vis(App.P); };
+    const fang = this._fangTegningsider();
+    const ekteVis = App.visLagretMerke, ekteSlipp = TegningPdf.slipp;
+    try {
+      this.sjekk('TegningUI og L.TegningLag finnes', typeof TegningUI !== 'undefined' && typeof L.TegningLag === 'function');
+      const knapp = document.getElementById('tegningknapp');
+      this.sjekk('knappen «Tegning…» står i lagvelgeren', !!knapp && knapp.textContent.trim() === 'Tegning…'
+        && !!knapp.closest('#kartlagpanel') && !!document.getElementById('tegningFil'));
+      TegningKart.hentKommunenummer = ingenNett; TegningKart.hentEiendom = ingenNett; TegningUI._sok = ingenNett;
+
+      await nyttProsjekt();
+      kart.setView([59.0, 7.6], 17, { animate: false });
+      await TegningUI.apneFil(fil(lagPdf(['Koordinatsystem=NTM sone 7', 'Målestokk=1:200']), 'prove-a.pdf'));
+      const t = App.P.tegninger[0];
+      this.sjekk('én tegning i prosjektet etter apneFil', App.P.tegninger.length === 1, App.P.tegninger.length);
+      if (!t || !t.plassering) throw new Error('tegningen ble ikke plassert');
+      this.sjekk('én linje i #tegningpanel', panel().querySelectorAll('.tegningrad').length === 1);
+      this.sjekk('s = 200·PT', Math.abs(t.plassering.s - 200 * PT) < 1e-9, t.plassering.s);
+      this.sjekk('systemet er NTM sone 7', t.plassering.sys.type === 'NTM' && t.plassering.sys.sone === 7, JSON.stringify(t.plassering.sys));
+      this.sjekk('omtrentFra = kart', t.omtrentFra === 'kart', t.omtrentFra);
+      this.sjekk('ingen nettkall for en tegning uten eiendom og stedsnavn', nettkall === 0, nettkall);
+      this.sjekk('glidebryteren starter på 60 %', t.opasitet === 0.6 && panel().querySelector('input[type=range]').value === '60');
+
+      const e = TegningUI.tegninger.get(t.id);
+      const sys = t.plassering.sys;
+      const iPlan = h => { const p = h.map(c => Geo.tilPlan(c.lat, c.lon, sys));
+        return { x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length }; };
+      const m = kart.getCenter(), pm = Geo.tilPlan(m.lat, m.lng, sys), pb = iPlan(e.lag._hjorner);
+      this.sjekk('bildets midte ligger innenfor 1 m av kartets midte', Math.hypot(pb.x - pm.x, pb.y - pm.y) < 1,
+        Math.hypot(pb.x - pm.x, pb.y - pm.y).toFixed(3) + ' m');
+      // knapper, ikke automatikk: A er av til brukeren trykker A
+      this.sjekk('A slås ikke på av seg selv når fila åpnes', e.modus === null && !e.lag._img.classList.contains('dragbar')
+        && kart.getPane('tegning').style.pointerEvents === 'none', e.modus);
+      this.sjekk('et prosjekt med bare en tegning har innhold (autolagres, og det spørres før det byttes)', App.harInnhold() === true);
+      this.sjekk('ett bilde per tegning: en blob-url i laget, og lerretet er gitt tilbake',
+        !!e.bilde && /^blob:/.test(e.bilde.url) && e.lag._img.getAttribute('src') === e.bilde.url && !('lerret' in e),
+        e.bilde && String(e.bilde.url).slice(0, 12));
+      TegningUI.settModus(t.id, 'A');
+
+      // dra 100 px mot høyre
+      const img = e.lag._img;
+      const rute = kart.getContainer().getBoundingClientRect();
+      const x0 = rute.left + rute.width / 2, y0 = rute.top + rute.height / 2;
+      const c = kart.getSize().divideBy(2);
+      const l0 = kart.containerPointToLatLng(c), l1 = kart.containerPointToLatLng(c.add([100, 0]));
+      const q0 = Geo.tilPlan(l0.lat, l0.lng, sys), q1 = Geo.tilPlan(l1.lat, l1.lng, sys);
+      const fx = q1.x - q0.x, fy = q1.y - q0.y, f = Math.hypot(fx, fy);
+      const pl0 = Object.assign({}, t.plassering);
+      const peker = (type, mal, x, y) => mal.dispatchEvent(new PointerEvent(type,
+        { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, isPrimary: true, bubbles: true, cancelable: true }));
+      // «ulagret» og autolagringen regnes ut én gang når draget er slutt, ikke for hver bevegelse
+      let lagretKall = 0, underveis = -1;
+      App.visLagretMerke = function () { lagretKall++; return ekteVis.apply(this, arguments); };
+      peker('pointerdown', img, x0, y0);
+      for (let i = 1; i <= 4; i++) peker('pointermove', document, x0 + 25 * i, y0);
+      underveis = lagretKall;
+      peker('pointerup', document, x0 + 100, y0);
+      App.visLagretMerke = ekteVis;
+      this.sjekk('et drag lagrer én gang, når det slippes (ikke for hver bevegelse)', underveis === 0 && lagretKall === 1,
+        underveis + ' underveis, ' + lagretKall + ' i alt');
+      // som i nettleseren: klikket kommer etter slippet, til det pekeren var fanget av
+      img.dispatchEvent(new MouseEvent('click', { clientX: x0 + 100, clientY: y0, button: 0, detail: 1, bubbles: true, cancelable: true }));
+      const de = App.P.tegninger[0].plassering.e0 - pl0.e0, dn = App.P.tegninger[0].plassering.n0 - pl0.n0;
+      this.sjekk('et drag på 100 px flytter e0/n0 med 100 px × meter per px (5 %)',
+        Math.abs(de - fx) <= 0.05 * f && Math.abs(dn - fy) <= 0.05 * f,
+        `de ${de.toFixed(3)} dn ${dn.toFixed(3)}, ventet ${fx.toFixed(3)} / ${fy.toFixed(3)}`);
+      this.sjekk('omtrentFra = dratt etter draget', App.P.tegninger[0].omtrentFra === 'dratt', App.P.tegninger[0].omtrentFra);
+
+      const rad = () => panel().querySelector(`.tegningrad[data-id="${t.id}"]`);
+      const theta0 = App.P.tegninger[0].plassering.theta;
+      const vri = Array.from(rad().querySelectorAll('button')).find(b => b.textContent.trim() === '⟳ 90°');
+      this.sjekk('knappene «⟲ 90°» og «⟳ 90°» finnes', !!vri && Array.from(rad().querySelectorAll('button')).some(b => b.textContent.trim() === '⟲ 90°'));
+      if (vri) vri.click();
+      this.sjekk('«⟳ 90°» endrer theta med −π/2', Math.abs(App.P.tegninger[0].plassering.theta - theta0 + Math.PI / 2) < 1e-9,
+        App.P.tegninger[0].plassering.theta);
+      this.sjekk('modusknappene har riktige navn', ['A – Omtrent, så dra', 'B – To punkter', 'C – Automatisk', 'Slett']
+        .every(n => Array.from(rad().querySelectorAll('button')).some(b => b.textContent.trim() === n)));
+
+      const glider = rad().querySelector('input[type=range]');
+      glider.value = '30';
+      glider.dispatchEvent(new Event('input', { bubbles: true }));
+      glider.dispatchEvent(new Event('change', { bubbles: true }));
+      this.sjekk('glidebryteren til 30 % gir opacity 0.3', TegningUI.tegninger.get(t.id).lag._img.style.opacity === '0.3',
+        TegningUI.tegninger.get(t.id).lag._img.style.opacity);
+
+      // lagre og åpne på nytt
+      const hjFoer = TegningUI.tegninger.get(t.id).lag._hjorner.map(p => ({ lat: p.lat, lon: p.lon }));
+      await Lager.lagre(navn, App.P);
+      await nyttProsjekt();
+      this.sjekk('et nytt prosjekt tar tegningen bort fra kartet', TegningUI.tegninger.size === 0
+        && !document.querySelector('.leaflet-tegning-pane img'));
+      await App.apne(navn);
+      await TegningUI.klar;
+      const e2 = TegningUI.tegninger.get(t.id);
+      this.sjekk('etter åpning ligger tegningen i kartet igjen', !!(e2 && e2.lag && e2.lag._map));
+      const avvik = e2 && e2.lag ? Math.max(...e2.lag._hjorner.map((p, i) => Math.max(Math.abs(p.lat - hjFoer[i].lat), Math.abs(p.lon - hjFoer[i].lon)))) : Infinity;
+      this.sjekk('hjørnene er like etter lagre og åpne (1e-9 grader)', avvik < 1e-9, avvik);
+      this.sjekk('gjennomsiktigheten huskes', !!(e2 && e2.lag) && e2.lag._img.style.opacity === '0.3');
+
+      // bytene borte: linja ber om fila
+      await Tegningslager.slett(t.id);
+      await nyttProsjekt();
+      await App.apne(navn);
+      await TegningUI.klar;
+      this.sjekk('uten bytene ber linja om fila', /Velg fila på nytt \(prove-a\.pdf, /.test(tekst()), tekst());
+
+      /* SLETT, SÅ ANGRE: bytene blir liggende, så Angre får tegningen tilbake
+         med PDF-en. Det tegningen holdt mens siden var oppe (PDF-dokumentet med
+         sin worker, og bildet), gis tilbake. */
+      await Tegningslager.lagre(t.id, lagPdf(['Koordinatsystem=NTM sone 7', 'Målestokk=1:200']));
+      await nyttProsjekt();
+      await App.apne(navn);
+      await TegningUI.klar;
+      const ef = TegningUI.tegninger.get(t.id);
+      this.sjekk('kontroll: tegningen er lest igjen', !!(ef && ef.bilde && ef.doc && ef.lag));
+      const urlF = ef && ef.bilde && ef.bilde.url, docF = ef && ef.doc, slippet = [];
+      TegningPdf.slipp = d => { slippet.push(d); return ekteSlipp(d); };
+      await TegningUI.slett(t.id);
+      TegningPdf.slipp = ekteSlipp;
+      this.sjekk('Slett tar tegningen ut av prosjektet', App.P.tegninger.length === 0 && !panel().querySelector('.tegningrad'));
+      this.sjekk('Slett gir PDF-dokumentet (workeren) tilbake', !!docF && slippet.includes(docF), slippet.length);
+      const urlBorte = await (async () => { try { await fetch(urlF); return false; } catch (err) { return true; } })();
+      this.sjekk('og bildet: blob-url-en er gitt tilbake', !!urlF && urlBorte, urlF);
+      this.sjekk('Slett sletter ikke bytene', !!(await Tegningslager.hent(t.id)));
+      await App.angre();
+      await TegningUI.klar;
+      const ea = TegningUI.tegninger.get(t.id);
+      this.sjekk('Slett, så Angre: tegningen er tilbake i kartet med PDF-en', App.P.tegninger.length === 1 && !!(ea && ea.bilde && ea.lag && ea.lag._map)
+        && !ea.mangler && !/Velg fila på nytt/.test(tekst()), tekst());
+
+      /* OPPRYDDINGEN: bytene som ingen bruker, tas – de som et lagret prosjekt
+         eller prosjektet som står oppe bruker, står. `kun` holder den til
+         prøvens egne id-er; brukerens filer vurderes ikke. */
+      const nyId = () => 'prove-rydd-' + Math.random().toString(36).slice(2);
+      const loes = nyId(), lagret = nyId(), oppe = nyId(), fersk = nyId();
+      for (const x of [loes, lagret, oppe, fersk]) await Tegningslager.lagre(x, lagPdf(['x']));
+      await Lager.lagre(navn + '_kopi', { navn: navn + '_kopi', ip: [], tegninger: [{ id: lagret, navn: 'x.pdf' }] });
+      App.P.tegninger.push({ id: oppe, navn: 'x.pdf' });
+      const finnes = async x => !!(await Tegningslager.hent(x));
+      const ryddet = await TegningUI.ryddLager({ minAlder: 0, kun: [loes, lagret, oppe] });
+      this.sjekk('oppryddingen tar bytene ingen bruker', ryddet.join() === loes && !(await finnes(loes)), JSON.stringify(ryddet));
+      this.sjekk('og lar bytene et lagret prosjekt bruker stå', await finnes(lagret));
+      this.sjekk('og bytene prosjektet som står oppe bruker', await finnes(oppe));
+      App.P.tegninger = App.P.tegninger.filter(x => x.id !== oppe);
+      this.sjekk('ferske bytene står (en annen fane kan ha dem i et ulagret prosjekt)',
+        (await TegningUI.ryddLager({ kun: [fersk] })).length === 0 && await finnes(fersk));
+      // usikker: ingenting slettes
+      const ekteListe = Lager.liste, ekteHent = Lager.hent;
+      try {
+        Lager.liste = async () => { throw new Error('lageret svarer ikke'); };
+        const r1 = await TegningUI.ryddLager({ minAlder: 0, kun: [fersk] });
+        Lager.liste = async () => { Lager._dbSvarte = false; return []; };
+        const r2 = await TegningUI.ryddLager({ minAlder: 0, kun: [fersk] });
+        Lager.liste = async () => { Lager._dbSvarte = true; return [{ navn: navn + '_kopi' }]; };
+        Lager.hent = async () => null;
+        const r3 = await TegningUI.ryddLager({ minAlder: 0, kun: [fersk] });
+        this.sjekk('når prosjektlisten ikke kan leses, slettes ingenting', r1.length === 0 && r2.length === 0 && r3.length === 0
+          && await finnes(fersk), [r1.length, r2.length, r3.length].join());
+      } finally { Lager.liste = ekteListe; Lager.hent = ekteHent; }
+      await Lager.slett(navn + '_kopi');
+
+      /* LØP: fila er en gammel foreldreløs da kandidatene listes, men legges inn
+         på nytt (fersk tidsstempel) mens prosjektlisten leses. Den nye fila skal stå. */
+      const lop = nyId();
+      fang.ider.add(lop);
+      const gamleBytes = lagPdf(['gammel']), nyeBytes = lagPdf(['ny', 'innlagt']);
+      await Tegningslager._kjor('readwrite', b => b.put({ id: lop, bytes: new Uint8Array(gamleBytes), lagret: Date.now() - 5000 }));
+      let inne = null, slippListe = null;
+      const venterListe = new Promise(r => { inne = r; });
+      const port = new Promise(r => { slippListe = r; });
+      try {
+        Lager.liste = async () => { inne(); await port; return ekteListe.call(Lager); };
+        const rydding = TegningUI.ryddLager({ minAlder: 1000, kun: [lop] });
+        await venterListe;
+        await Tegningslager.lagre(lop, nyeBytes);   // legges inn på nytt midt i oppryddingen
+        slippListe();
+        const r = await rydding;
+        const na = await Tegningslager.hent(lop);
+        this.sjekk('en fil som legges inn på nytt mens oppryddingen venter, slettes ikke',
+          r.length === 0 && !!na && na.length === nyeBytes.length, JSON.stringify(r) + ' ' + (na && na.length));
+      } finally { slippListe && slippListe(); Lager.liste = ekteListe; }
+      // samme tidsstempel som kandidatlista: slettes, og ikke hvis den er blitt ferskere
+      const gl = Date.now() - 5000;
+      await Tegningslager._kjor('readwrite', b => b.put({ id: lop, bytes: new Uint8Array(gamleBytes), lagret: gl }));
+      this.sjekk('slettHvisUendret: et annet tidsstempel enn det som ble sett, lar fila stå',
+        !(await Tegningslager.slettHvisUendret(lop, gl - 1, Date.now() - 1000)) && await finnes(lop));
+      this.sjekk('og uendret og gammel fil slettes',
+        (await Tegningslager.slettHvisUendret(lop, gl, Date.now() - 1000)) && !(await finnes(lop)));
+
+      // uten tegningshode
+      await nyttProsjekt();
+      await TegningUI.apneFil(fil(lagPdf(['Situasjonsplan']), 'uten-hode.pdf'));
+      this.sjekk('uten målestokk sier panelet fra, og peker på B (C trenger dem også)',
+        tekst().includes('Tegningen mangler målestokk eller koordinatsystem – bruk B') && !tekst().includes('bruk B eller C'), tekst());
+      const u = App.P.tegninger[0];
+      this.sjekk('og tegningen legges i UTM-sonen kartet viser', !!(u && u.plassering) && u.plassering.sys.type === 'UTM'
+        && u.plassering.sys.sone === Geo.sone(kart.getCenter().lng), u && JSON.stringify(u.plassering && u.plassering.sys));
+
+      // ikke en PDF
+      const foerT = JSON.stringify(App.P.tegninger);
+      await TegningUI.apneFil(new File([new Uint8Array([1, 2, 3, 4])], 'ikke.pdf'));
+      this.sjekk('en fil som ikke er PDF gir «Fila er ikke en PDF»', tekst().includes('Fila er ikke en PDF'), tekst());
+      this.sjekk('og P.tegninger er uendret', JSON.stringify(App.P.tegninger) === foerT);
+
+      // to sider: velg side 2
+      const venter = TegningUI.apneFil(fil(lagPdf(['Koordinatsystem=NTM sone 7', 'Målestokk=1:200'], 2), 'to-sider.pdf'));
+      let velger = null;
+      for (let i = 0; i < 100 && !velger; i++) { await this.vent(50); velger = panel().querySelector('.tegningsidevelger'); }
+      this.sjekk('sidevelgeren vises for en PDF med 2 sider', !!velger);
+      const side2 = velger && velger.querySelector('[data-side="2"]');
+      if (side2) side2.click();
+      await venter;
+      const s2 = App.P.tegninger[App.P.tegninger.length - 1];
+      this.sjekk('side 2 velges og lagres', App.P.tegninger.length === 2 && s2.side === 2 && s2.navn === 'to-sider.pdf'
+        && !!(await Tegningslager.hent(s2.id)), s2 && s2.side);
+
+      /* MED EN VEG I KARTET OG «TEGN SENTERLINJE» PÅ.
+         Vegens SVG ligger i overlayPane (z 400), over tegningen (z 350), og et
+         klikk som slippes utenfor håndtaket går til kartet – der det ble et
+         punkt på senterlinja. Hendelsene sendes her dit nettleseren ville sendt
+         dem: til elementet under pekeren, og klikket til nærmeste felles forelder. */
+      await nyttProsjekt();
+      App.velgAnleggstype('veg');
+      kart.setView([59.0, 7.6], 17, { animate: false });
+      const k0 = kart.getCenter();
+      // vegen går tvers gjennom midten av tegningen, og streken er klikkbar
+      App.P.ip = [{ lat: k0.lat, lon: k0.lng - 0.004, r: 0 }, { lat: k0.lat, lon: k0.lng + 0.004, r: 0 }];
+      App.byggLinje();
+      Kart.tegn();
+      Kart.settModus('tegn');
+      await TegningUI.apneFil(fil(lagPdf(['Koordinatsystem=NTM sone 7', 'Målestokk=1:200']), 'med-veg.pdf'));
+      const v = App.P.tegninger[App.P.tegninger.length - 1], ev = TegningUI.tegninger.get(v.id);
+      TegningUI.settModus(v.id, 'A');
+      const midt = el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+      const under = p => document.elementFromPoint(p.x, p.y);
+      const navnPaa = el => el ? (el.tagName + '.' + (el.getAttribute('class') || '')) : 'ingenting';
+      this.sjekk('vegen er tegnet som SVG i kartet', !!kart.getPane('overlayPane').querySelector('svg path'));
+      const pi = midt(ev.lag._img), ph = midt(ev.lag._handtak);
+      this.sjekk('med en veg i kartet treffer musa tegningen i A', under(pi) === ev.lag._img, navnPaa(under(pi)));
+      this.sjekk('og håndtaket', under(ph) === ev.lag._handtak, navnPaa(under(ph)));
+      const slipp = (x0, y0, x1, y1) => {
+        const ned = under({ x: x0, y: y0 }) || document;
+        peker('pointerdown', ned, x0, y0);
+        for (let i = 1; i <= 4; i++) {
+          const x = x0 + (x1 - x0) * i / 4, y = y0 + (y1 - y0) * i / 4;
+          peker('pointermove', under({ x, y }) || document, x, y);
+        }
+        const opp = under({ x: x1, y: y1 }) || document.body;
+        peker('pointerup', opp, x1, y1);
+        let felles = ned.nodeType === 1 ? ned : document.body;
+        while (felles && !felles.contains(opp)) felles = felles.parentElement;
+        (felles || document.body).dispatchEvent(new MouseEvent('click',
+          { clientX: x1, clientY: y1, button: 0, detail: 1, bubbles: true, cancelable: true }));
+      };
+      const ipFoer = App.P.ip.length, th0 = v.plassering.theta;
+      slipp(ph.x, ph.y, ph.x + 120, ph.y + 70);
+      await this.vent(350);
+      const v1 = App.P.tegninger.find(x => x.id === v.id);
+      this.sjekk('håndtaket vrir tegningen', Math.abs(v1.plassering.theta - th0) > 0.05, v1.plassering.theta - th0);
+      this.sjekk('og slippet legger ikke et punkt på senterlinja', App.P.ip.length === ipFoer, ipFoer + ' → ' + App.P.ip.length);
+      const e00 = v1.plassering.e0, pi2 = midt(ev.lag._img);
+      slipp(pi2.x, pi2.y, pi2.x + 80, pi2.y + 40);
+      await this.vent(350);
+      const v2 = App.P.tegninger.find(x => x.id === v.id);
+      this.sjekk('å dra bildet flytter tegningen', Math.abs(v2.plassering.e0 - e00) > 1, v2.plassering.e0 - e00);
+      this.sjekk('og legger ikke et punkt på senterlinja', App.P.ip.length === ipFoer, ipFoer + ' → ' + App.P.ip.length);
+      TegningUI.settModus(v.id, null);
+      this.sjekk('utenfor A går musa gjennom tegningen til kartet', under(pi) !== ev.lag._img, navnPaa(under(pi)));
+
+      /* ET VERKTØY I KARTET SLÅR AV A. Står A på og man velger «Tegn
+         senterlinje», skal klikket over tegningen bli et punkt – ikke gå til
+         tegningen som ligger over kartet. */
+      TegningUI.settModus(v.id, 'A');
+      const vegY = (() => { const q = kart.latLngToContainerPoint(k0), r = kart.getContainer().getBoundingClientRect(); return r.top + q.y; })();
+      const mi = midt(ev.lag._img);
+      const pA = [[0, -50], [0, 50], [-60, -50], [60, 50], [60, -50], [-60, 50], [0, -90], [0, 90]]
+        .map(([dx, dy]) => ({ x: mi.x + dx, y: mi.y + dy }))
+        .find(p => under(p) === ev.lag._img && Math.abs(p.y - vegY) > 20);
+      this.sjekk('kontroll: i A fanger tegningen musa', !!pA, pA ? '' : 'fant ikke et punkt på tegningen utenfor vegen');
+      Kart.settModus('tegn');
+      const ruta = kart.getPane('tegning');
+      this.sjekk('å velge «Tegn senterlinje» slår av A', ev.modus === null && !ev.lag._img.classList.contains('dragbar')
+        && ruta.style.pointerEvents === 'none' && String(ruta.style.zIndex) === '350',
+        ev.modus + ', ' + ruta.style.pointerEvents + ', z ' + ruta.style.zIndex);
+      if (pA) {
+        const ipA = App.P.ip.length, mal = under(pA) || kart.getContainer();
+        this.sjekk('og tegningen fanger ikke musa lenger', mal !== ev.lag._img, navnPaa(mal));
+        mal.dispatchEvent(new MouseEvent('click', { clientX: pA.x, clientY: pA.y, button: 0, detail: 1, bubbles: true, cancelable: true }));
+        await this.vent(350);
+        this.sjekk('og et kartklikk over tegningen legger et punkt på senterlinja', App.P.ip.length === ipA + 1, ipA + ' → ' + App.P.ip.length);
+      }
+    } catch (e) {
+      this.sjekk('tegningsprøven A kom seg gjennom', false, e.message + ' — ' + (e.stack || '').split('\n')[1]);
+    } finally {
+      App.visLagretMerke = ekteVis; TegningPdf.slipp = ekteSlipp;
+      TegningKart.hentKommunenummer = nett.knr; TegningKart.hentEiendom = nett.eiendom;
+      if (typeof TegningUI !== 'undefined') TegningUI._sok = nett.sok;
+      try {
+        for (const t of (App.P.tegninger || [])) await Tegningslager.slett(t.id);
+        await Lager.slett(navn); await Lager.slett(navn + '_kopi');
+      } catch (e) { /* ryddet fra før */ }
+      await fang.rydd();
+      App.P = JSON.parse(foer);
+      // `App.apne` skrev prøvenavnet i feltet; det er brukerens prosjekt som står oppe igjen
+      document.getElementById('prosjektnavn').value = App.P.navn;
+      if (typeof TegningUI !== 'undefined') try { await TegningUI.vis(App.P); } catch (e) { /* tegnes ved neste åpning */ }
+      Kart.settModus(modusFoer);
+      App.byggLinje();
+      Kart.tegn();
+      kart.setView(utsnitt.c, utsnitt.z, { animate: false });
+    }
+  },
+
+  /**
+   * B – To punkter. Arkpunktene og kartpunktene klikkes programmatisk
+   * (`_klikkArk`, `_klikkKart`), og noen ganger med ekte hendelser: kartklikk
+   * på kartet, trykk med berøringspeker i lupa, Esc på dokumentet.
+   */
+  async tegningB() {
+    const foer = JSON.stringify(App.P);
+    const kart = Kart.kart, utsnitt = { c: kart.getCenter(), z: kart.getZoom() }, modusFoer = Kart.modus;
+    const navn = '__test_tegning_b_' + Date.now();
+    const PT = 0.0254 / 72, B = 1190, H = 842, GRAD = Math.PI / 180;
+    const nett = { knr: TegningKart.hentKommunenummer, eiendom: TegningKart.hentEiendom, sok: TegningUI && TegningUI._sok };
+    const ingenNett = async () => { throw new Error('ingen nett i prøven'); };
+    const fil = (bytes, n) => new File([bytes], n, { type: 'application/pdf' });
+    const panel = () => document.getElementById('tegningpanel');
+    const tekst = () => (panel() ? panel().textContent : '');
+    const nyttProsjekt = async () => { App.P = App.nyttProsjekt(); App.P.navn = navn; await TegningUI.vis(App.P); };
+    const ll = (sys, p) => { const g = Geo.fraPlan(p.e, p.n, sys); return { lat: g.lat, lng: g.lon }; };
+    const fang = this._fangTegningsider();
+    try {
+      TegningKart.hentKommunenummer = ingenNett; TegningKart.hentEiendom = ingenNett; TegningUI._sok = ingenNett;
+      await nyttProsjekt();
+      kart.setView([59.0, 7.6], 17, { animate: false });
+      const pdf = this.lagTestPdf({ sider: [{ bredde: B, hoyde: H, tekst: ['Koordinatsystem=NTM sone 7', 'Målestokk=1:200'],
+        lag: [{ navn: 'C-Ledning', tykkelse: 3, linjer: [[[200, 200], [990, 200], [990, 640], [200, 640], [200, 200]]] }] }] });
+      await TegningUI.apneFil(fil(pdf, 'prove-b.pdf'));
+      const t = () => App.P.tegninger[0];
+      if (!t() || !t().plassering) throw new Error('tegningen ble ikke plassert');
+      const id = t().id, sys = t().plassering.sys;
+      this.sjekk('TegningUI.toPunkt finnes', typeof TegningUI.toPunkt === 'function');
+      const start = JSON.stringify(t().plassering);
+      const a1 = { u: 300, v: 200 }, a2 = { u: 900, v: 600 };
+
+      // fasit: plassert 20 m bort og vridd 0,4°
+      const fasit = Object.assign({}, t().plassering,
+        { e0: t().plassering.e0 + 14, n0: t().plassering.n0 + 14.14, theta: t().plassering.theta + 0.4 * GRAD });
+      const q1 = ll(sys, Tegning.planFraArk(fasit, a1.u, a1.v)), q2 = ll(sys, Tegning.planFraArk(fasit, a2.u, a2.v));
+      TegningUI.settModus(id, 'B');
+      this.sjekk('B åpner lupa #tegningLupe', !!document.getElementById('tegningLupe'));
+      this.sjekk('panelet ber om arkpunkt 1', /punkt 1 på tegningen/i.test(tekst()), tekst());
+      this.sjekk('et kartklikk før arkpunktene er tatt telles ikke', TegningUI._klikkKart(q1) === false);
+      TegningUI._klikkArk(a1.u, a1.v);
+      TegningUI._klikkArk(a2.u, a2.v);
+      this.sjekk('to merker i lupa', document.querySelectorAll('#tegningLupe .tegningmerke').length === 2,
+        document.querySelectorAll('#tegningLupe .tegningmerke').length);
+      this.sjekk('panelet ber om kartpunkt 1', /punkt 1 i kartet/i.test(tekst()), tekst());
+      TegningUI._klikkKart(q1);
+      this.sjekk('et merke i kartet etter kartpunkt 1', document.querySelectorAll('.leaflet-marker-pane .tegningmerke').length === 1);
+      TegningUI._klikkKart(q2);
+      const p = t().plassering;
+      this.sjekk('plasseringen treffer fasiten i e0 (0,05 m)', Math.abs(p.e0 - fasit.e0) <= 0.05, p.e0 - fasit.e0);
+      this.sjekk('og i n0 (0,05 m)', Math.abs(p.n0 - fasit.n0) <= 0.05, p.n0 - fasit.n0);
+      this.sjekk('og i theta (0,01°)', Math.abs(p.theta - fasit.theta) <= 0.01 * GRAD, (p.theta - fasit.theta) / GRAD);
+      this.sjekk('og skalaen', Math.abs(p.s / fasit.s - 1) < 1e-6, p.s / fasit.s);
+      this.sjekk('systemet beholdes', JSON.stringify(p.sys) === JSON.stringify(sys));
+      this.sjekk('lupa og kartmerkene er borte etterpå', !document.getElementById('tegningLupe')
+        && !document.querySelector('.leaflet-marker-pane .tegningmerke') && TegningUI._b === null);
+      this.sjekk('ingen advarsel ved riktig skala', !/sjekk punktene/.test(tekst()), tekst());
+      this.sjekk('laget ligger der den nye plasseringen sier', (() => {
+        const e = TegningUI.tegninger.get(id), h = Tegning.hjorner(p, B, H);
+        return Math.abs(e.lag._hjorner[0].lat - h[0].lat) < 1e-9 && Math.abs(e.lag._hjorner[2].lon - h[2].lon) < 1e-9;
+      })());
+      this.sjekk('kilden er to punkter', t().omtrentFra === 'punkter' && /to punkter/.test(tekst()), t().omtrentFra);
+
+      // 1:207 gir advarselen, og plasseringen brukes likevel
+      const skalert = Object.assign({}, fasit, { s: PT * 207 });
+      const b1 = ll(sys, Tegning.planFraArk(skalert, a1.u, a1.v)), b2 = ll(sys, Tegning.planFraArk(skalert, a2.u, a2.v));
+      TegningUI.settModus(id, 'B');
+      TegningUI._klikkArk(a1.u, a1.v); TegningUI._klikkArk(a2.u, a2.v); TegningUI._klikkKart(b1); TegningUI._klikkKart(b2);
+      this.sjekk('1:207 gir advarselsteksten nøyaktig',
+        tekst().includes('Punktene gir 1:207, tegningen sier 1:200 – sjekk punktene'), tekst());
+      this.sjekk('og plasseringen brukes likevel', Math.abs(t().plassering.s / skalert.s - 1) < 1e-6, t().plassering.s / skalert.s);
+
+      // Esc midt i klikkingen
+      const f2 = JSON.stringify(t().plassering);
+      TegningUI.settModus(id, 'B');
+      TegningUI._klikkArk(a1.u, a1.v); TegningUI._klikkArk(a2.u, a2.v); TegningUI._klikkKart(q1);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      this.sjekk('Esc lar plasseringen stå', JSON.stringify(t().plassering) === f2);
+      this.sjekk('og tar bort lupa, kartmerkene og tilstanden', !document.getElementById('tegningLupe')
+        && !document.querySelector('.leaflet-marker-pane .tegningmerke') && TegningUI._b === null);
+      this.sjekk('og modusknappen slippes opp', TegningUI.tegninger.get(id).modus === null);
+      this.sjekk('et kartklikk etter Esc telles ikke', TegningUI._klikkKart(q2) === false && JSON.stringify(t().plassering) === f2);
+
+      // for tette punkter
+      TegningUI.settModus(id, 'B');
+      TegningUI._klikkArk(a1.u, a1.v); TegningUI._klikkArk(a1.u + 1, a1.v); TegningUI._klikkKart(q1); TegningUI._klikkKart(q2);
+      this.sjekk('to arkpunkter under 1 mm fra hverandre gir «for tett»',
+        tekst().includes('Punktene ligger for tett – velg to punkter langt fra hverandre'), tekst());
+      this.sjekk('og den gamle plasseringen står', JSON.stringify(t().plassering) === f2);
+      TegningUI.settModus(id, 'B');
+      TegningUI._klikkArk(a1.u, a1.v); TegningUI._klikkArk(a2.u, a2.v); TegningUI._klikkKart(q1); TegningUI._klikkKart({ lat: q1.lat, lng: q1.lng });
+      this.sjekk('to like kartpunkter gir «for tett»', tekst().includes('Punktene ligger for tett') && JSON.stringify(t().plassering) === f2, tekst());
+
+      // trykk med berøring i lupa
+      TegningUI.settModus(id, 'B');
+      const vindu = document.querySelector('#tegningLupe .tegningLupevindu');
+      const vr = vindu.getBoundingClientRect(), vx = vr.left + vr.width / 2, vy = vr.top + vr.height / 2;
+      const tr = (type, x, y) => vindu.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: 7, isPrimary: true,
+        clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, bubbles: true, cancelable: true }));
+      tr('pointerdown', vx, vy); tr('pointerup', vx, vy);
+      this.sjekk('et trykk med berøringspeker i lupa gir arkpunkt 1', !!TegningUI._b && TegningUI._b.a.length === 1,
+        TegningUI._b && TegningUI._b.a.length);
+      const sv = TegningUI._b && TegningUI._b.a[0];
+      this.sjekk('og det ligger midt i lupa (±1 arkpunkt ved sentrum)', !!sv && Math.abs(sv.u - B / 2) <= (B / vr.width) * 2 + 1
+        && Math.abs(sv.v - H / 2) <= (H / vr.height) * 2 + 1, sv && (sv.u + ',' + sv.v));
+      // zoom med hjulet skal gi flere piksler per arkpunkt
+      const k0 = TegningUI._b.vis.k;
+      vindu.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, clientX: vx, clientY: vy, bubbles: true, cancelable: true }));
+      this.sjekk('hjulet zoomer lupa inn', TegningUI._b.vis.k > k0, k0 + ' → ' + TegningUI._b.vis.k);
+      TegningUI.settModus(id, null);
+      this.sjekk('å slå av modusen midt i klikkingen rydder', !document.getElementById('tegningLupe') && TegningUI._b === null);
+
+      /* TEGN SENTERLINJE PÅ, OG FIRE KLIKK FOR B. Kartklikkene i B skal aldri
+         nå andre verktøy – tegningen endrer ikke beregningen. */
+      App.velgAnleggstype('veg');
+      App.P.ip = [{ lat: 59.0, lon: 7.59, r: 0 }, { lat: 59.0, lon: 7.61, r: 0 }];
+      App.byggLinje(); Kart.tegn();
+      Kart.settModus('tegn');
+      const tomt = () => { const r = kart.getContainer().getBoundingClientRect(); return { x: r.left + r.width * 0.3, y: r.top + r.height * 0.3 }; };
+      const klikkPa = (x, y, paKart) => {
+        const mal = (!paKart && document.elementFromPoint(x, y)) || kart.getContainer();
+        mal.dispatchEvent(new MouseEvent('click', { clientX: x, clientY: y, button: 0, detail: 1, bubbles: true, cancelable: true }));
+      };
+      const ip0 = App.P.ip.length;
+      klikkPa(tomt().x, tomt().y, true);
+      await this.vent(350);
+      this.sjekk('kontroll: et vanlig kartklikk i «tegn» legger et punkt', App.P.ip.length === ip0 + 1, ip0 + ' → ' + App.P.ip.length);
+      App.P.ip = App.P.ip.slice(0, ip0);
+      const ipFoer = App.P.ip.length, f3 = JSON.stringify(t().plassering);
+      TegningUI.settModus(id, 'B');
+      TegningUI._klikkArk(a1.u, a1.v);
+      TegningUI._klikkArk(a2.u, a2.v);
+      const pek = c => { const q = kart.latLngToContainerPoint([c.lat, c.lng]), r = kart.getContainer().getBoundingClientRect();
+        return { x: r.left + q.x, y: r.top + q.y }; };
+      // kartpunktene klikkes med ekte klikk på kartet, og kartet er det som tar imot dem
+      const c = kart.getCenter();
+      const s1 = { lat: c.lat, lng: c.lng - 0.0003 }, s2 = { lat: c.lat + 0.0003, lng: c.lng + 0.0003 };
+      for (const s of [s1, s2]) { const q = pek(s); klikkPa(q.x, q.y, true); await this.vent(30); }
+      await this.vent(350);
+      this.sjekk('fire klikk for B lar senterlinja stå uendret', App.P.ip.length === ipFoer, ipFoer + ' → ' + App.P.ip.length);
+      this.sjekk('men kartklikkene telte: plasseringen er byttet', JSON.stringify(t().plassering) !== f3);
+      this.sjekk('og senterlinja virker igjen etterpå', await (async () => {
+        const n = App.P.ip.length; klikkPa(tomt().x, tomt().y, true); await this.vent(350); const ok = App.P.ip.length === n + 1;
+        App.P.ip = App.P.ip.slice(0, n); return ok; })());
+      // Esc gir kartklikkene tilbake til verktøyet
+      TegningUI.settModus(id, 'B');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      this.sjekk('Kart-modusen er «tegn» også etter Esc i B', Kart.modus === 'tegn', Kart.modus);
+      const n2 = App.P.ip.length;
+      klikkPa(tomt().x, tomt().y, true);
+      await this.vent(350);
+      this.sjekk('og etter Esc går klikkene til verktøyet igjen', App.P.ip.length === n2 + 1, n2 + ' → ' + App.P.ip.length);
+    } catch (e) {
+      this.sjekk('tegningsprøven B kom seg gjennom', false, e.message + ' — ' + (e.stack || '').split('\n')[1]);
+    } finally {
+      TegningKart.hentKommunenummer = nett.knr; TegningKart.hentEiendom = nett.eiendom;
+      if (typeof TegningUI !== 'undefined') { TegningUI._sok = nett.sok; try { TegningUI.settModus((App.P.tegninger[0] || {}).id, null); } catch (e) { /* ingen */ } }
+      try {
+        for (const t of (App.P.tegninger || [])) await Tegningslager.slett(t.id);
+        await Lager.slett(navn);
+      } catch (e) { /* ryddet fra før */ }
+      await fang.rydd();
+      App.P = JSON.parse(foer);
+      document.getElementById('prosjektnavn').value = App.P.navn;
+      if (typeof TegningUI !== 'undefined') try { await TegningUI.vis(App.P); } catch (e) { /* tegnes ved neste åpning */ }
+      Kart.settModus(modusFoer);
+      App.byggLinje();
+      Kart.tegn();
+      kart.setView(utsnitt.c, utsnitt.z, { animate: false });
+    }
+  },
+
+  /**
+   * C – Automatisk: grunnkartlagene i tegningen (bygninger og veger) matches
+   * mot kartdata. En oppdiktet by (12 hus, 3 veger) i NTM sone 7; kartdataene
+   * sprøytes inn med `TegningUI._kartdata`, og TegningKart-hentingen er byttet
+   * ut med noe som kaster – prøven bruker aldri nett utover PDF-leseren.
+   */
+  async tegningC() {
+    const foer = JSON.stringify(App.P);
+    const kart = Kart.kart, utsnitt = { c: kart.getCenter(), z: kart.getZoom() }, modusFoer = Kart.modus;
+    const navn = '__test_tegning_c_' + Date.now();
+    const B = 2384, H = 1684, GRAD = Math.PI / 180;          // A1 liggende; 1:200 gir 168 × 119 m
+    const nett = { knr: TegningKart.hentKommunenummer, eiendom: TegningKart.hentEiendom, veger: TegningKart.hentVeger,
+      bygninger: TegningKart.hentBygninger, sok: TegningUI && TegningUI._sok, kartdata: TegningUI && TegningUI._kartdata,
+      nyWorker: TegningUI && TegningUI._nyWorker };
+    const ingenNett = async () => { throw new Error('ingen nett i prøven'); };
+    const fil = (bytes, n) => new File([bytes], n, { type: 'application/pdf' });
+    const panel = () => document.getElementById('tegningpanel');
+    const tekst = () => (panel() ? panel().textContent : '');
+    const nyttProsjekt = async () => { App.P = App.nyttProsjekt(); App.P.navn = navn; await TegningUI.vis(App.P); };
+    const hode = ['Koordinatsystem=NTM sone 7', 'Målestokk=1:200'];
+    const sys = Tegning.lesHode(hode).sys;
+    const midt = Geo.tilPlan(59.0, 7.6, sys);
+    const fasit = Tegning.nyPlassering(sys, 200, B, H, midt.x, midt.y);
+
+    // Byen i meter fra fasitens midtpunkt (x øst, y nord)
+    let fro = 20261125;
+    const rnd = () => { fro = (fro * 1103515245 + 12345) % 2147483648; return fro / 2147483648; };
+    const hus = [], veger = [];
+    for (let i = 0; i < 12; i++) {
+      const cx = -60 + (i % 4) * 38 + rnd() * 8, cy = -38 + Math.floor(i / 4) * 34 + rnd() * 8;
+      const b = 8 + rnd() * 8, h = 6 + rnd() * 6, v = (rnd() - 0.5) * 0.6, c = Math.cos(v), s = Math.sin(v);
+      hus.push([[-b / 2, -h / 2], [b / 2, -h / 2], [b / 2, h / 2], [-b / 2, h / 2], [-b / 2, -h / 2]]
+        .map(([x, y]) => ({ x: cx + x * c - y * s, y: cy + x * s + y * c })));
+    }
+    veger.push([[-80, -17], [-20, -15], [30, -19], [80, -13]].map(([x, y]) => ({ x, y })));
+    veger.push([[-22, -55], [-19, 0], [-25, 55]].map(([x, y]) => ({ x, y })));
+    veger.push([[40, 55], [52, 22], [72, 8], [84, 2]].map(([x, y]) => ({ x, y })));
+    const iArk = l => l.map(p => { const a = Tegning.arkFraPlan(fasit, midt.x + p.x, midt.y + p.y); return [a.u, a.v]; });
+    const iGrader = l => l.map(p => { const g = Geo.fraPlan(midt.x + p.x, midt.y + p.y, sys); return { lat: g.lat, lon: g.lon }; });
+    const kartdata = { veger: veger.map(iGrader), bygninger: hus.map(iGrader) };
+    const spurt = [];
+    const gi = async bg => { spurt.push(bg); return { veger: kartdata.veger, bygninger: kartdata.bygninger }; };
+    const pdfBy = this.lagTestPdf({ sider: [{ bredde: B, hoyde: H, tekst: hode, lag: [
+      { navn: 'X|K--DI---05010--Bygning', linjer: hus.map(iArk) },
+      { navn: 'X|K--DI---051--Veglenke', linjer: veger.map(iArk) },
+      { navn: 'C-Ledning', linjer: [[[300, 300], [2000, 1400]]] }       // ikke grunnkart, skal ikke være med
+    ] }] });
+    const t = () => App.P.tegninger[0];
+    const avFasit = () => Math.hypot(t().plassering.e0 - fasit.e0, t().plassering.n0 - fasit.n0);
+    // flytter tegningen som et drag i A (de, dn i meter)
+    const dra = (de, dn) => {
+      const pl = t().plassering, c = Geo.fraPlan(pl.e0, pl.n0, pl.sys), q = Geo.fraPlan(pl.e0 + de, pl.n0 + dn, pl.sys);
+      TegningUI._flytt(t().id, q.lat - c.lat, q.lon - c.lon, true);
+    };
+    const cKnapp = () => Array.from(panel().querySelectorAll('button')).find(b => b.textContent === 'C – Automatisk');
+    const falsk = svar => () => ({ onmessage: null, onerror: null, avsluttet: false,
+      postMessage(d) { setTimeout(() => svar(this, d), 0); }, terminate() { this.avsluttet = true; } });
+    const fang = this._fangTegningsider();
+    try {
+      TegningKart.hentKommunenummer = ingenNett; TegningKart.hentEiendom = ingenNett; TegningUI._sok = ingenNett;
+      TegningKart.hentVeger = ingenNett; TegningKart.hentBygninger = ingenNett;
+      this.sjekk('TegningUI.automatisk finnes', typeof TegningUI.automatisk === 'function');
+      await nyttProsjekt();
+      kart.setView([59.0, 7.6], 17, { animate: false });
+      await TegningUI.apneFil(fil(pdfBy, 'prove-c.pdf'));
+      if (!t() || !t().plassering) throw new Error('tegningen ble ikke plassert');
+      const id = t().id;
+      t().plassering = Object.assign({}, fasit);
+      TegningUI._tegnLag(id);
+      TegningUI._kartdata = gi;
+
+      // midten av kartet er ingen omtrentlig plassering
+      this.sjekk('kilden er midten av kartet', t().omtrentFra === 'kart', t().omtrentFra);
+      const p0 = JSON.stringify(t().plassering);
+      const r0 = await TegningUI.automatisk(id);
+      this.sjekk('omtrentFra = kart gir dra-meldingen', tekst().includes('Dra tegningen omtrent på plass først, så finner C resten'), tekst());
+      this.sjekk('og plasseringen er uendret', JSON.stringify(t().plassering) === p0);
+      this.sjekk('og ingen kartdata blir hentet', spurt.length === 0 && r0 && r0.kvalitet == null, spurt.length);
+
+      // dratt 40 m bort: C finner fasiten
+      dra(28.28, -28.28);
+      this.sjekk('tegningen er dratt 40 m bort', Math.abs(avFasit() - 40) < 0.1 && t().omtrentFra === 'dratt',
+        avFasit().toFixed(2) + ' m, ' + t().omtrentFra);
+      const t0 = performance.now();
+      const lop = TegningUI.automatisk(id);
+      this.sjekk('knappen C er låst mens søket går', !!cKnapp() && cKnapp().disabled);
+      this.sjekk('framdriftslinja «Leter …» vises', tekst().includes('Leter …') && !!panel().querySelector('progress'), tekst());
+      const r2 = await TegningUI.automatisk(id);
+      this.sjekk('C en gang til mens søket går, starter ikke et nytt søk', r2 && r2.kvalitet == null);
+      const r = await lop;
+      const tid = ((performance.now() - t0) / 1000).toFixed(1);
+      const p = t().plassering;
+      this.sjekk('C gir «God»', r.kvalitet === 'God' && t().kvalitet === 'God', r.kvalitet + ' / ' + t().kvalitet + ' (' + tid + ' s)');
+      this.sjekk('midtpunktet treffer fasiten innenfor 0,5 m', avFasit() <= 0.5, avFasit().toFixed(3) + ' m');
+      /* Punktene kommer fra et lerret på 0,5 m per piksel. På et ark som er
+         168 m bredt flytter ±0,2° strekene mindre enn rasteret skiller, så
+         vridningen kan lande ≈ 0,12° unna (0,18 m ute ved kanten av arket).
+         Det er oppløsningen, ikke en feil i matcheren.
+         Grensen her er derfor 0,25°, ikke Node-prøvens 0,05°. */
+      this.sjekk('og vridningen innenfor 0,25°', Math.abs(p.theta - fasit.theta) <= 0.25 * GRAD, (p.theta / GRAD).toFixed(3) + '°');
+      this.sjekk('skalaen og systemet står', p.s === fasit.s && JSON.stringify(p.sys) === JSON.stringify(sys));
+      this.sjekk('merket «God» vises', !!panel().querySelector('.tegningkvalitet.god'), tekst());
+      this.sjekk('knappen C er åpen igjen, og workeren er borte', !!cKnapp() && !cKnapp().disabled && TegningUI._c === null);
+      this.sjekk('laget ligger der den nye plasseringen sier', (() => {
+        const e = TegningUI.tegninger.get(id), h = Tegning.hjorner(p, B, H);
+        return Math.abs(e.lag._hjorner[0].lat - h[0].lat) < 1e-9 && Math.abs(e.lag._hjorner[2].lon - h[2].lon) < 1e-9;
+      })());
+      const bg = spurt[0] || {};
+      this.sjekk('kartdataene blir spurt med en bbox i grader, og ikke noe mer', spurt.length === 1
+        && Object.keys(bg).sort().join() === 'maxLat,maxLon,minLat,minLon' && Object.values(bg).every(x => typeof x === 'number'),
+        JSON.stringify(bg));
+      const hj = [Geo.tilPlan(bg.minLat, bg.minLon, sys), Geo.tilPlan(bg.maxLat, bg.maxLon, sys)];
+      this.sjekk('bboxen dekker fasiten og er høyst 2 × 2 km', hj[0].x < fasit.e0 && hj[1].x > fasit.e0 && hj[0].y < fasit.n0
+        && hj[1].y > fasit.n0 && hj[1].x - hj[0].x <= 2010 && hj[1].y - hj[0].y <= 2010,
+        Math.round(hj[1].x - hj[0].x) + ' × ' + Math.round(hj[1].y - hj[0].y) + ' m');
+      await App.angre();
+      await TegningUI.klar;
+      this.sjekk('angre legger tegningen tilbake der den var dratt, uten merke', Math.abs(avFasit() - 40) < 0.1 && !t().kvalitet,
+        avFasit().toFixed(2) + ' m, ' + t().kvalitet);
+
+      // å dra etterpå tar bort merket; kartdata som ikke svarer
+      dra(-30, 20);
+      this.sjekk('å dra tar bort merket', !t().kvalitet && !panel().querySelector('.tegningkvalitet'), t().kvalitet);
+      const p3 = JSON.stringify(t().plassering);
+      TegningUI._kartdata = async () => { throw new Error('nede'); };
+      const r3 = await TegningUI.automatisk(id);
+      this.sjekk('kartdata som kaster gir «Fant ikke – kartdataene svarte ikke»',
+        tekst().includes('Fant ikke – kartdataene svarte ikke') && r3.kvalitet == null, tekst());
+      this.sjekk('og plasseringen er uendret', JSON.stringify(t().plassering) === p3);
+      this.sjekk('og knappen C er åpen igjen', !!cKnapp() && !cKnapp().disabled && TegningUI._c === null);
+
+      /* Bare én kilde svarer (TegningKart-grenen, uten nett). Da tegnes bare
+         tegningens lag av samme slag til punkter; ellers teller hver strek fra
+         de andre lagene som en bom, og et riktig treff ender som «Fant ikke». */
+      TegningUI._kartdata = null;
+      TegningKart.hentBygninger = async () => kartdata.bygninger;
+      const r4 = await TegningUI.automatisk(id);
+      this.sjekk('når vegene feiler, brukes bygningene og gir «God»', r4.kvalitet === 'God' && avFasit() <= 0.5,
+        r4.kvalitet + ', ' + avFasit().toFixed(3) + ' m');
+      TegningKart.hentBygninger = ingenNett;
+      dra(25, -20);
+      TegningKart.hentVeger = async () => kartdata.veger;
+      const r5 = await TegningUI.automatisk(id);
+      this.sjekk('når bygningene feiler, brukes vegene og gir «God»', r5.kvalitet === 'God' && avFasit() <= 0.5,
+        r5.kvalitet + ', ' + avFasit().toFixed(3) + ' m');
+      TegningKart.hentVeger = ingenNett;
+      TegningUI._kartdata = gi;
+
+      // svarene fra workeren: Usikker, Fant ikke og feil (en falsk worker)
+      dra(4, 3);
+      const pU = Object.assign({}, t().plassering);
+      TegningUI._nyWorker = falsk(w => w.onmessage({ data: { svar:
+        { e: pU.e0 + 3, n: pU.n0 - 2, theta: pU.theta, beste: 1.8, nestBeste: 2, kvalitet: 'Usikker' } } }));
+      const rU = await TegningUI.automatisk(id);
+      this.sjekk('«Usikker» setter plasseringen', rU.kvalitet === 'Usikker' && t().kvalitet === 'Usikker'
+        && Math.abs(t().plassering.e0 - pU.e0 - 3) < 1e-9 && Math.abs(t().plassering.n0 - pU.n0 + 2) < 1e-9, rU.kvalitet);
+      this.sjekk('og ber brukeren sjekke', tekst().includes('Usikker – sjekk at tegningen ligger riktig, eller finjuster med B')
+        && !!panel().querySelector('.tegningkvalitet.usikker'), tekst());
+      dra(5, 5);
+      const pF = JSON.stringify(t().plassering);
+      TegningUI._nyWorker = falsk(w => w.onmessage({ data: { svar: { e: 1, n: 2, theta: 0, beste: 4, nestBeste: 4, kvalitet: 'Fant ikke' } } }));
+      const rF = await TegningUI.automatisk(id);
+      this.sjekk('«Fant ikke» lar plasseringen stå', rF.kvalitet === 'Fant ikke' && JSON.stringify(t().plassering) === pF);
+      this.sjekk('og merket «Fant ikke» vises', t().kvalitet === 'Fant ikke' && !!panel().querySelector('.tegningkvalitet.fantikke'), tekst());
+      let fw = null;
+      TegningUI._nyWorker = falsk(w => { fw = w; w.onerror({ message: 'krasj', preventDefault() {} }); });
+      const rE = await TegningUI.automatisk(id);
+      this.sjekk('en worker som feiler gir «Fant ikke – …»', /Fant ikke – /.test(tekst()) && rE.kvalitet == null, tekst());
+      this.sjekk('og plasseringen står, og workeren er avsluttet', JSON.stringify(t().plassering) === pF && !!fw && fw.avsluttet
+        && TegningUI._c === null);
+      TegningUI._nyWorker = falsk(w => w.onmessage({ data: { feil: 'tomt minne' } }));
+      await TegningUI.automatisk(id);
+      this.sjekk('en feilmelding fra workeren gir «Fant ikke – …»', tekst().includes('Fant ikke – søket feilet (tomt minne)')
+        && JSON.stringify(t().plassering) === pF, tekst());
+
+      // å åpne prosjektet på nytt og å slette tegningen avslutter et søk som går
+      let ventende = null;
+      TegningUI._nyWorker = () => (ventende = { onmessage: null, onerror: null, avsluttet: false, postMessage() {}, terminate() { this.avsluttet = true; } });
+      const lopV = TegningUI.automatisk(id);
+      for (let i = 0; i < 200 && !ventende; i++) await this.vent(20);
+      await TegningUI.vis(App.P);
+      const rV = await lopV;
+      this.sjekk('å åpne et prosjekt mens C leter, avslutter workeren', !!ventende && ventende.avsluttet && rV.kvalitet == null
+        && TegningUI._c === null && JSON.stringify(t().plassering) === pF);
+      ventende = null;
+      const lopS = TegningUI.automatisk(id);
+      for (let i = 0; i < 200 && !ventende; i++) await this.vent(20);
+      await TegningUI.slett(id);
+      const rS = await lopS;
+      this.sjekk('å slette tegningen mens C leter, avslutter workeren', !!ventende && ventende.avsluttet && rS.kvalitet == null
+        && TegningUI._c === null);
+      TegningUI._nyWorker = nett.nyWorker;
+
+      /* En tegning slik FKB kommer ut av AutoCAD: bygningslaget (05010) har bare
+         et lite merke midt i hvert hus, omrisset ligger på takkanten (05014), og
+         bygningslinjene er vegger inne i husene. I tillegg har tegningen en lang
+         privat veg som ikke finnes i kartdataene. Med bygningslaget alene og vegene
+         blandet inn bommet C; takkanten og husene først gir «God». */
+      await nyttProsjekt();
+      const merker = hus.map(h => { const x = (h[0].x + h[2].x) / 2, y = (h[0].y + h[2].y) / 2;
+        return [{ x: x - 0.4, y }, { x: x + 0.4, y }]; });
+      const vegger = hus.map(h => [{ x: (h[0].x + h[1].x) / 2, y: (h[0].y + h[1].y) / 2 }, { x: (h[2].x + h[3].x) / 2, y: (h[2].y + h[3].y) / 2 }]);
+      const privat = [[-78, 52], [-55, 30], [-48, 4], [-60, -30], [-45, -50], [-5, -54], [30, -40], [62, -50]].map(([x, y]) => ({ x, y }));
+      await TegningUI.apneFil(fil(this.lagTestPdf({ sider: [{ bredde: B, hoyde: H, tekst: hode, lag: [
+        { navn: 'X|K--DI---05010--Bygning', linjer: merker.map(iArk) },
+        { navn: 'X|K--DI---05014--Takkant', linjer: hus.map(iArk) },
+        { navn: 'X|K--DI---05080--Bygningslinje', linjer: vegger.map(iArk) },
+        { navn: 'X|K--DI---051--Veglenke', linjer: veger.concat([privat]).map(iArk) }
+      ] }] }), 'fkb.pdf'));
+      t().plassering = Object.assign({}, fasit);
+      TegningUI._tegnLag(t().id);
+      dra(21, -14);
+      TegningUI._kartdata = gi;
+      const rK = await TegningUI.automatisk(t().id);
+      this.sjekk('FKB-tegning (takkant, privat veg): C gir «God» på fasiten', rK.kvalitet === 'God' && avFasit() <= 0.5,
+        rK.kvalitet + ', ' + avFasit().toFixed(3) + ' m');
+      await Tegningslager.slett(t().id);       // prosjektet byttes straks; bytene skal ikke bli liggende
+
+      // uten koordinatsystem i tegningshodet
+      await nyttProsjekt();
+      await TegningUI.apneFil(fil(this.lagTestPdf({ sider: [{ bredde: B, hoyde: H, tekst: ['Målestokk=1:200'],
+        lag: [{ navn: 'X|K--DI---05010--Bygning', linjer: hus.map(iArk) }] }] }), 'uten-sys.pdf'));
+      dra(10, 0);
+      const pS = JSON.stringify(t().plassering), nSpurt = spurt.length;
+      await TegningUI.automatisk(t().id);
+      this.sjekk('uten koordinatsystem: meldingen sier det', tekst().includes('Tegningen mangler koordinatsystem – bruk A eller B'), tekst());
+      this.sjekk('og plasseringen står', JSON.stringify(t().plassering) === pS && spurt.length === nSpurt);
+
+      // uten lag med bygninger eller veger
+      await nyttProsjekt();
+      await TegningUI.apneFil(fil(this.lagTestPdf({ sider: [{ bredde: B, hoyde: H, tekst: hode,
+        lag: [{ navn: 'C-Ledning', linjer: hus.map(iArk) }] }] }), 'uten-grunnkart.pdf'));
+      dra(10, 0);
+      const pL = JSON.stringify(t().plassering);
+      const rL = await TegningUI.automatisk(t().id);
+      this.sjekk('uten grunnkartlag: meldingen om manglende lag',
+        tekst().includes('Tegningen har ingen lag med bygninger eller veger – bruk A eller B') && rL.kvalitet == null, tekst());
+      this.sjekk('og plasseringen står, uten at kartdata hentes', JSON.stringify(t().plassering) === pL && spurt.length === nSpurt);
+      this.sjekk('og knappen C er åpen igjen', !!cKnapp() && !cKnapp().disabled && TegningUI._c === null);
+    } catch (e) {
+      this.sjekk('tegningsprøven C kom seg gjennom', false, e.message + ' — ' + (e.stack || '').split('\n')[1]);
+    } finally {
+      TegningKart.hentKommunenummer = nett.knr; TegningKart.hentEiendom = nett.eiendom;
+      TegningKart.hentVeger = nett.veger; TegningKart.hentBygninger = nett.bygninger;
+      if (typeof TegningUI !== 'undefined') {
+        if (TegningUI._cAvbryt) TegningUI._cAvbryt();
+        TegningUI._sok = nett.sok; TegningUI._kartdata = nett.kartdata || null; TegningUI._nyWorker = nett.nyWorker;
+      }
+      try {
+        for (const x of (App.P.tegninger || [])) await Tegningslager.slett(x.id);
+        await Lager.slett(navn);
+      } catch (e) { /* ryddet fra før */ }
+      await fang.rydd();
+      App.P = JSON.parse(foer);
+      document.getElementById('prosjektnavn').value = App.P.navn;
+      if (typeof TegningUI !== 'undefined') try { await TegningUI.vis(App.P); } catch (e) { /* tegnes ved neste åpning */ }
+      Kart.settModus(modusFoer);
+      App.byggLinje();
+      Kart.tegn();
+      kart.setView(utsnitt.c, utsnitt.z, { animate: false });
+    }
+  },
+
   async tomt() {
     const foer = JSON.stringify(App.P);
 
@@ -12546,7 +13530,9 @@ ${ov.join('\n')}
         let svar;
         try { svar = await Lager.eksporterAlle(); } finally { Lager.hent = ekteHent; Lager.lastNed = gammelNed; }
         this.sjekk('«Eksporter alle» legger ikke null i fila, og sier hvilket som mangler', !!fil
-          && !JSON.parse(fil).prosjekter.includes(null) && svar.mangler.includes(navn), JSON.stringify(svar && svar.mangler));
+          // fila kommer som biter (se Lager.eksporterAlle)
+          && !JSON.parse(Array.isArray(fil) ? fil.join('') : fil).prosjekter.includes(null) && svar.mangler.includes(navn),
+        JSON.stringify(svar && svar.mangler));
         // lot ingen seg hente, lages det ingen fil
         fil = null;
         Lager.lastNed = (n, innhold) => { fil = innhold; };

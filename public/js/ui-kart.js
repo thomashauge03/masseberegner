@@ -570,6 +570,9 @@ const Kart = {
 
   settModus(m) {
     this.modus = m;
+    /* Et verktøy i kartet er valgt: A på en tegning slås av, så klikkene går
+       til verktøyet og ikke til tegningen som ligger over kartet. */
+    if (typeof TegningUI !== 'undefined' && TegningUI.avsluttA) TegningUI.avsluttA();
     for (const [id, navn] of [['verktoyTegn', 'tegn'], ['verktoyFlytt', 'rediger'],
       ['verktoySondering', 'sondering'], ['verktoyPlass', 'plass'], ['verktoyStikkrenne', 'stikkrenne'], ['verktoyTomt', 'tegnTomt'],
       ['verktoyMaal', 'maal'], ['verktoyRorAv', 'rorAv'], ['verktoyRorBryt', 'rorBryt'],
