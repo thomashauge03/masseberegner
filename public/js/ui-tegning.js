@@ -52,6 +52,11 @@ const TegningUI = {
     const fil = document.getElementById('tegningFil');
     if (!knapp || !fil) return;
     knapp.onclick = () => { this._velgFor = null; fil.click(); };
+    const vis = document.getElementById('tegningvis');
+    if (vis) vis.onclick = () => {
+      if (typeof Kart !== 'undefined' && Kart._lukkLagvelger) Kart._lukkLagvelger();
+      this.visPanel();
+    };
     fil.onchange = async () => {
       const f = fil.files && fil.files[0];
       const id = this._velgFor;
@@ -85,7 +90,27 @@ const TegningUI = {
     this.tegnPanel();
   },
 
+  /*
+   * PANELET KAN LUKKES.
+   * Det dekket et godt stykke av kartet så lenge det fantes en tegning.
+   * Lukket blir tegningen liggende som den er; bare A slås av, så musa går
+   * til kartet. «Vis tegningene» i kartlagsmenyen åpner det igjen. Det
+   * åpnes også av seg selv når noe trenger svar: en ny fil, en melding, et
+   * sidevalg, eller mens B og C holder på.
+   */
+  lukkPanel() {
+    this._lukket = true;
+    this.avsluttA();
+    this.tegnPanel();
+  },
+
+  visPanel() {
+    this._lukket = false;
+    this.tegnPanel();
+  },
+
   async apneFil(fil) {
+    this._lukket = false;
     this._meld('');
     let bytes, doc, sider;
     try {
@@ -1030,8 +1055,23 @@ const TegningUI = {
     };
     const liste = (this.app && this.app.P && this.app.P.tegninger) || [];
     panel.innerHTML = '';
-    panel.classList.toggle('skjult', !liste.length && !this._melding && !this._sidevalg);
-    panel.appendChild(el('div', 'kartlagtittel', 'Tegninger'));
+    const tom = !liste.length && !this._melding && !this._sidevalg;
+    const lukket = this._lukket && !this._melding && !this._sidevalg && !this._b && !this._c;
+    panel.classList.toggle('skjult', tom || lukket);
+    const vis = document.getElementById('tegningvis');
+    if (vis) {
+      vis.hidden = !liste.length || !lukket;
+      vis.textContent = 'Vis tegningene (' + liste.length + ')';
+    }
+    const hode = el('div', 'tegninghode');
+    hode.appendChild(el('div', 'kartlagtittel', 'Tegninger'));
+    const lukk = el('button', 'tegninglukk', '×');
+    lukk.type = 'button';
+    lukk.title = 'Lukk panelet – tegningen blir liggende i kartet';
+    lukk.setAttribute('aria-label', 'Lukk tegningspanelet');
+    lukk.onclick = () => this.lukkPanel();
+    hode.appendChild(lukk);
+    panel.appendChild(hode);
     if (this._melding) panel.appendChild(el('div', 'tegningmelding feil', this._melding));
     if (this._sidevalg) {
       const v = el('div', 'tegningsidevelger');

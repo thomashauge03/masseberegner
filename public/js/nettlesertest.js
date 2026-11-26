@@ -9162,6 +9162,23 @@ const Nettlesertest = {
       this.sjekk('ett bilde per tegning: en blob-url i laget, og lerretet er gitt tilbake',
         !!e.bilde && /^blob:/.test(e.bilde.url) && e.lag._img.getAttribute('src') === e.bilde.url && !('lerret' in e),
         e.bilde && String(e.bilde.url).slice(0, 12));
+
+      // panelet kan lukkes og åpnes igjen; tegningen blir liggende
+      {
+        const lukk = panel().querySelector('.tegninglukk');
+        const vis = document.getElementById('tegningvis');
+        this.sjekk('panelet har en lukkeknapp, og «Vis tegningene» er skjult mens det er åpent',
+          !!lukk && !panel().classList.contains('skjult') && !!vis && vis.hidden);
+        TegningUI.settModus(t.id, 'A');
+        lukk.click();
+        this.sjekk('× lukker panelet, men tegningen ligger i kartet', panel().classList.contains('skjult')
+          && kart.hasLayer(e.lag) && App.P.tegninger.length === 1);
+        this.sjekk('× slår av A, så musa går til kartet', e.modus === null && kart.getPane('tegning').style.pointerEvents === 'none', e.modus);
+        this.sjekk('«Vis tegningene (1)» står i lagvelgeren', !vis.hidden && vis.textContent === 'Vis tegningene (1)'
+          && !!vis.closest('#kartlagpanel'), vis.textContent);
+        vis.click();
+        this.sjekk('«Vis tegningene» åpner panelet igjen', !panel().classList.contains('skjult') && vis.hidden);
+      }
       TegningUI.settModus(t.id, 'A');
 
       // dra 100 px mot høyre
