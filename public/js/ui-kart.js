@@ -575,7 +575,7 @@ const Kart = {
     if (typeof TegningUI !== 'undefined' && TegningUI.avsluttA) TegningUI.avsluttA();
     for (const [id, navn] of [['verktoyTegn', 'tegn'], ['verktoyFlytt', 'rediger'],
       ['verktoySondering', 'sondering'], ['verktoyPlass', 'plass'], ['verktoyStikkrenne', 'stikkrenne'], ['verktoyTomt', 'tegnTomt'],
-      ['verktoyMaal', 'maal'], ['verktoyRorAv', 'rorAv'], ['verktoyRorBryt', 'rorBryt'],
+      ['verktoyMaal', 'maal'], ['verktoyRorAv', 'rorAv'], ['verktoyRorBryt', 'rorBryt'], ['verktoyRorNavn', 'rorNavn'],
       ['verktoyRorKoble', 'rorKoble'], ['verktoyRorEndre', 'rorEndre'], ['verktoyRorPunkt', 'rorPunkt'], ['verktoyRorRett', 'rorRett'], ['verktoyGroftStrekning', 'groftStrekning'], ['verktoyGroftSammen', 'groftSammen'],
       ['verktoyTrase', 'tegnTrase'], ['verktoyKum', 'kum'], ['verktoySnu', 'snuTrase'], ['verktoyStikk', 'settPunkt']]) {
       const el = document.getElementById(id);
@@ -606,6 +606,10 @@ const Kart = {
     }
     if (m === 'rorAv') this.app.status('Klikk på et målt punkt for å slå det av eller på. Rediger avslutter.');
     if (m === 'rorBryt') this.app.status('Klikk på rørstreken der den ikke skal henge sammen.');
+    if (m === 'rorNavn') {
+      this.app.status('Klikk på biten som skal hete noe annet – klipp den først ut med ✂ Bryt. '
+        + 'Et klikk på et punkt som står alene, gir bare det punktet navn. Rediger avslutter.');
+    }
     if (m === 'rorKoble') this.app.status('Klikk på det ene røret nær enden, så på det andre – endene nærmest der du klikker, kobles.');
     if (m === 'rorEndre') {
       this.app.status('Dra et punkt dit røret går. Klikk på røret for et nytt punkt, ved enden for å forlenge det, '
@@ -637,6 +641,7 @@ const Kart = {
        prikker druknet rørene. */
     if (m !== 'rorKoble' && typeof RorUI !== 'undefined') RorUI._kobleFra = null;
     if (m !== 'rorRett' && typeof RorUI !== 'undefined') RorUI._rettFra = null;
+    if (m !== 'rorNavn' && typeof RorUI !== 'undefined') RorUI._navnValgt = null;
     if (this.app && this.app.erRor && this.app.erRor()) this.tegnRor();
   },
 
@@ -875,7 +880,7 @@ const Kart = {
     if (this.modus === 'tegnTrase') { RorPlanUI.tegnKlikk(e.latlng); return; }
     if (this.modus === 'kum' || this.modus === 'snuTrase') { RorPlanUI.kartklikk(this.modus, e.latlng); return; }
     if (this.modus === 'rorAv' || this.modus === 'rorBryt' || this.modus === 'rorKoble' || this.modus === 'rorEndre'
-      || this.modus === 'rorRett') {
+      || this.modus === 'rorRett' || this.modus === 'rorNavn') {
       RorUI.kartklikk(this.modus, e.latlng);
       return;
     }
@@ -2645,7 +2650,7 @@ const Kart = {
     const t = (v, d) => Rapport.tall(v, d);
     const bf = (res && res.bakkefaktor) || 1;
     // punktene vises også når man velger strekning – det er dem man klikker på
-    const rett = ['rorAv', 'rorBryt', 'rorKoble', 'rorEndre', 'rorPunkt', 'rorRett', 'groftStrekning'].includes(this.modus);
+    const rett = ['rorAv', 'rorBryt', 'rorNavn', 'rorKoble', 'rorEndre', 'rorPunkt', 'rorRett', 'groftStrekning'].includes(this.modus);
     // med et verktøy på er et klikk på røret til verktøyet, ikke et valg av røret
     const verktoy = rett || this.modus === 'groftSammen';
     /* GRØFTEKANTEN – der gravingen møter terrenget. Regnes én gang per
@@ -2770,6 +2775,18 @@ const Kart = {
           fillColor: er ? '#ffffff' : Farger.ror(kode(p.kode).farge), fillOpacity: er ? 0.25 : 1,
           interactive: false
         }).addTo(this.lag.ror);
+      }
+      // biten som får nytt navn: en hvit kant langs den, og ringer rundt punktene
+      const navnValgt = this.modus === 'rorNavn' ? RorUI._navnValgt : null;
+      if (navnValgt) {
+        const pts = navnValgt.ider.map(id => r.punkter.find(q => q.id === id)).filter(Boolean);
+        if (pts.length > 1) {
+          L.polyline(pts.map(ll), { color: '#ffffff', weight: 9, opacity: 0.55, interactive: false, className: 'rornavnvalgt' })
+            .addTo(this.lag.ror);
+        }
+        for (const q of pts) {
+          L.circleMarker(ll(q), { radius: 7, color: '#ffffff', weight: 2.5, fill: false, interactive: false }).addTo(this.lag.ror);
+        }
       }
       for (const valgt of [RorUI._kobleFra, this.modus === 'rorRett' ? RorUI._rettFra : null]) {
         if (!valgt) continue;

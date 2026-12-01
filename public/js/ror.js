@@ -658,9 +658,9 @@ const Ror = (() => {
     return { sone: 32, kilder: [], punkter: [], koder: {}, retting: nyRetting(), filLinjer: [] };
   }
 
-  /** Rettingene til et anlegg som ikke er rettet. `flytt` og `nye` – se `brukRetting`. */
+  /** Rettingene til et anlegg som ikke er rettet. `flytt`, `nye` og `navn` – se `brukRetting`. */
   function nyRetting() {
-    return { av: [], brudd: [], koble: [], flytt: {}, nye: [] };
+    return { av: [], brudd: [], koble: [], flytt: {}, nye: [], navn: {} };
   }
 
   /* ---------------- linjene ---------------- */
@@ -751,15 +751,18 @@ const Ror = (() => {
     };
     for (const fl of (ror && ror.filLinjer) || []) {
       const telle = new Map();
+      // flest etter navnet de ble MÅLT med – et punkt med nytt navn tar ikke linja med seg
       for (const id of fl.punkter) {
         const p = punktAv.get(id);
-        if (p) { const k = kanonisk(ror, p.kode); telle.set(k, (telle.get(k) || 0) + 1); }
+        if (p) { const k = kanonisk(ror, _maaltKode(p)); telle.set(k, (telle.get(k) || 0) + 1); }
       }
       const kode = [...telle].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(x => x[0])[0];
       if (!kode) continue;
-      const k = koden(kode);
-      // tegnes den som punkt, eller er den skjult, står punktene som det koden sier
-      if (k.vis === false || k.form !== 'linje') continue;
+      /* NYTT NAVN DELER LINJA. Et punkt brukeren har gitt nytt navn
+         (`retting.navn`), hører til det navnet – linja deles der navnet
+         skifter, og hver bit tegnes med sitt. Uten nye navn er det én bit
+         med koden over, akkurat som før. */
+      const navnAv = p => (p.maaltKode !== undefined ? kanonisk(ror, p.kode) : kode);
       const biter = [];
       let bit = [];
       for (const id of settInn(fl.punkter)) {
@@ -767,13 +770,18 @@ const Ror = (() => {
         if (!p || av.has(id)) { biter.push(bit); bit = []; continue; }
         const forrige = bit[bit.length - 1];
         if (forrige && brudd.has(_par(forrige.id, id))) { bruddTraff.add(_par(forrige.id, id)); biter.push(bit); bit = []; }
+        else if (forrige && navnAv(forrige) !== navnAv(p)) { biter.push(bit); bit = []; }
         bit.push(p);
       }
       biter.push(bit);
       for (const b of biter) {
         if (b.length < 2) continue;
+        const bk = navnAv(b[0]);
+        const k = koden(bk);
+        // tegnes den som punkt, eller er den skjult, står punktene som det koden sier
+        if (k.vis === false || k.form !== 'linje') continue;
         for (const p of b) iFilLinje.add(p.id);
-        fraFil.push({ kode, punkter: b });
+        fraFil.push({ kode: bk, punkter: b });
       }
     }
     for (const p of (ror && ror.punkter) || []) {
@@ -931,6 +939,12 @@ const Ror = (() => {
         koblingTraff.add(_par(a, b));
         igjen = true;
       }
+    }
+    /* Et brudd mellom to punkt som nå har hvert sitt navn, har gjort jobben
+       sin – det var der brukeren klippet før biten fikk nytt navn. */
+    for (const [a, b] of retting.brudd || []) {
+      const pa = punktAv.get(a), pb = punktAv.get(b);
+      if (pa && pb && kanonisk(ror, pa.kode) !== kanonisk(ror, pb.kode)) bruddTraff.add(_par(a, b));
     }
     linjer.sort((a, b) => (a.kode < b.kode ? -1 : a.kode > b.kode ? 1 : b.lengde - a.lengde));
     return {
@@ -1365,6 +1379,7 @@ const Ror = (() => {
       if (m.n !== p.n || m.o !== p.o || m.z !== p.z || m.kode !== p.kode) {
         const ny = Object.assign({}, g, p);
         delete ny.innmaalt;
+        delete ny.maaltKode;
         ut.set(p.id, ny);
         endret++;
       }
@@ -1449,6 +1464,10 @@ const Ror = (() => {
         const k = ny(id);
         if (f && !Object.prototype.hasOwnProperty.call(ret.flytt, k)) ret.flytt[k] = sted(f.o, f.n);
       }
+      for (const [id, kode] of Object.entries(rr.navn || {})) {
+        const k = ny(id);
+        if (kode && !Object.prototype.hasOwnProperty.call(ret.navn, k)) ret.navn[k] = kode;
+      }
       for (const q of rr.nye || []) {
         const nq = Object.assign({}, q, { id: ny(q.id) }, sted(q.o, q.n));
         if (Array.isArray(q.paaStrekk)) nq.paaStrekk = q.paaStrekk.map(ny);
@@ -1503,7 +1522,8 @@ const Ror = (() => {
     for (const id of gamle.keys()) if (!finnes.has(id)) borte++;
     const rettingerBorte = (r.av || []).filter(id => !finnes.has(id)).length
       + (r.brudd || []).filter(par => !par.every(id => finnes.has(id))).length
-      + (r.koble || []).filter(par => !par.every(id => finnes.has(id))).length;
+      + (r.koble || []).filter(par => !par.every(id => finnes.has(id))).length
+      + Object.keys(r.navn || {}).filter(id => !finnes.has(id)).length;
     return { punkter: (nye || []).map(p => Object.assign({}, p)), nye: antallNye, borte, endret, rettingerBorte };
   }
 
@@ -1521,6 +1541,7 @@ const Ror = (() => {
     if (r.brudd) r.brudd = r.brudd.filter(par => par.every(id => ider.has(id)));
     if (r.koble) r.koble = r.koble.filter(par => par.every(id => ider.has(id)));
     if (r.flytt) for (const id of Object.keys(r.flytt)) if (!ider.has(id)) delete r.flytt[id];
+    if (r.navn) for (const id of Object.keys(r.navn)) if (!ider.has(id)) delete r.navn[id];
   }
 
   /*
@@ -1535,9 +1556,17 @@ const Ror = (() => {
    * flyttes.
    */
 
-  /** Punktet slik det ble målt – med o og n fra før det ble flyttet. */
+  /** Punktet slik det ble målt – med o og n fra før det ble flyttet, og navnet det ble målt med. */
   function innmalt(p) {
-    return p && p.innmaalt ? Object.assign({}, p, p.innmaalt) : p;
+    if (!p || (!p.innmaalt && p.maaltKode === undefined)) return p;
+    const ut = Object.assign({}, p, p.innmaalt || {});
+    if (p.maaltKode !== undefined) { ut.kode = p.maaltKode; delete ut.maaltKode; }
+    return ut;
+  }
+
+  /** Navnet (koden) punktet ble målt med – også når brukeren har gitt det et nytt. */
+  function _maaltKode(p) {
+    return p.maaltKode !== undefined ? p.maaltKode : p.kode;
   }
 
   /**
@@ -1565,9 +1594,70 @@ const Ror = (() => {
     }
     for (const q of nye.values()) {
       const p = { id: q.id, nr: q.nr, kode: q.kode, o: q.o, n: q.n, z: q.z, lagtTil: true };
-      if (har.has(q.id)) Object.assign(har.get(q.id), p);
+      if (har.has(q.id)) { Object.assign(har.get(q.id), p); delete har.get(q.id).maaltKode; }
       else ror.punkter.push(p);
     }
+    /* NYTT NAVN: `retting.navn` er id → koden punktet skal ha. Det målte
+       navnet står i `maaltKode`, så det kan settes tilbake – og så
+       `innmalt` og en ny henting sammenligner med det som ble målt. */
+    const navn = r.navn || {};
+    for (const p of ror.punkter) {
+      const maalt = _maaltKode(p);
+      const ny = Object.prototype.hasOwnProperty.call(navn, p.id) ? navn[p.id] : null;
+      if (ny && ny !== maalt) { p.maaltKode = maalt; p.kode = ny; }
+      else if (p.maaltKode !== undefined) { p.kode = p.maaltKode; delete p.maaltKode; }
+    }
+  }
+
+  /**
+   * Gir punktene `ider` et nytt navn (en annen kode) – som en retting, se
+   * `brukRetting`. Brukes på en bit av en ledning som er klippet ut med
+   * «Bryt»: velges en kode som finnes, blir biten en del av den ledningen;
+   * et nytt navn blir en egen ledning. `kode` lik det målte, tom eller null
+   * gir punktene navnet de ble målt med igjen.
+   *
+   * Et NYTT navn får en rad i kodetabellen: det den gamle koden var satt opp
+   * som (rør, dimensjon, farge), rettet med det navnet selv sier – «vann 110 B»
+   * er et vannrør på 110 som det gamle, «spill 160» blir spillvann på 160.
+   * Det nye og det gamle huskes som «ikke samme rør», ellers ville forslaget
+   * om å slå dem sammen igjen komme med en gang.
+   *
+   * @returns {number} hvor mange punkt som fikk et annet navn
+   */
+  function giNavn(ror, ider, kode) {
+    if (!ror || !Array.isArray(ror.punkter)) return 0;
+    const r = ror.retting || (ror.retting = nyRetting());
+    const navn = Object.assign({}, r.navn || {});
+    const ny = kode == null ? '' : String(kode).trim();
+    const punktAv = new Map(ror.punkter.map(p => [p.id, p]));
+    let endret = 0, fra = null;
+    for (const id of ider || []) {
+      const p = punktAv.get(id);
+      if (!p) continue;
+      if (fra === null) fra = p.kode;
+      const maalt = _maaltKode(p);
+      if (!ny || ny === maalt) {
+        if (Object.prototype.hasOwnProperty.call(navn, id)) { delete navn[id]; endret++; }
+      } else if (navn[id] !== ny) { navn[id] = ny; endret++; }
+    }
+    r.navn = navn;
+    if (ny && endret && !(ror.koder && ror.koder[ny])) {
+      ror.koder = ror.koder || {};
+      const gammel = fra !== null ? ror.koder[kanonisk(ror, fra)] || ror.koder[fra] : null;
+      if (!gammel) ror.koder = koderFra([{ kode: ny }], ror.koder);
+      else {
+        const t = tolkKode(ny);
+        const k = Object.assign({}, gammel, { variant: t.variant, vis: true });
+        if (t.system && t.system !== gammel.system) { k.system = t.system; k.farge = t.system; }
+        if (t.dim) k.dim = t.dim;
+        if (t.materiale) k.materiale = t.materiale;
+        if (t.form === 'linje') k.form = 'linje';
+        ror.koder[ny] = k;
+      }
+      if (fra !== null && kanonisk(ror, fra) !== ny) ikkeSamme(ror, kanonisk(ror, fra), ny);
+    }
+    brukRetting(ror);
+    return endret;
   }
 
   /**
@@ -1965,7 +2055,7 @@ const Ror = (() => {
     kanonisk, forslagSammen, slaaSammenKoder, skillKode, ikkeSamme,
     lagTilXY, tilLatLon, erUtm, sjekkKoordinater, gjettSone, slaSammen, slaSammenAnlegg, byttPunkter, rensRetting, slaSammenFiler, dimensjon, hoppetOver, kildetekst, navnFraFil,
     korridor, profil, objekterLangs, objekterPaaLinjer, sammendrag, merknader, spenn,
-    nyRor, nyRetting, brukRetting, innmalt, flyttTil, rettUt, nyPunktId, StandardRormal, FARGER
+    nyRor, nyRetting, brukRetting, innmalt, giNavn, flyttTil, rettUt, nyPunktId, StandardRormal, FARGER
   };
 })();
 

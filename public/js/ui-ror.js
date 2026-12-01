@@ -72,7 +72,7 @@ const RorUI = {
     if (id('ror_velg')) id('ror_velg').onchange = e => this.velgLinje(e.target.value);
     if (id('ror_forrige')) id('ror_forrige').onclick = () => this.blaa(-1);
     if (id('ror_neste')) id('ror_neste').onclick = () => this.blaa(1);
-    for (const [knapp, modus] of [['verktoyRorAv', 'rorAv'], ['verktoyRorBryt', 'rorBryt'],
+    for (const [knapp, modus] of [['verktoyRorAv', 'rorAv'], ['verktoyRorBryt', 'rorBryt'], ['verktoyRorNavn', 'rorNavn'],
       ['verktoyRorKoble', 'rorKoble'], ['verktoyRorEndre', 'rorEndre'], ['verktoyRorPunkt', 'rorPunkt'], ['verktoyRorRett', 'rorRett']]) {
       if (id(knapp)) id(knapp).onclick = () => Kart.settModus(Kart.modus === modus ? 'rediger' : modus);
     }
@@ -274,6 +274,9 @@ const RorUI = {
       app.status(Ror.kanonisk(r, a.p.kode) === Ror.kanonisk(r, best.p.kode) && best.ende
         ? `${a.p.kode} er koblet sammen`
         : `${a.p.kode} er forlenget til ${hvor}. ${best.p.kode} står som før, og lengden telles på ${a.p.kode}`);
+    } else if (modus === 'rorNavn') {
+      this._navnKlikk(r, u, tol, iFila);
+      return;
     } else if (modus === 'rorEndre') {
       if (!this._nyttPunkt(r, u, tol, iFila)) return;
     } else if (modus === 'rorRett') {
@@ -282,6 +285,93 @@ const RorUI = {
     Kart.tegn();
     this.vis();
     app.planlegg(30);
+  },
+
+  /**
+   * «Gi navn»: et klikk på en rørstrek velger hele biten – det som står
+   * mellom bruddene, slik «Bryt» klippet den – og et klikk på et punkt som
+   * står alene (et enslig punkt, en kum, en muffe) velger det ene punktet.
+   * Så spør `navnDialog` om navnet. Se Ror.giNavn.
+   */
+  _navnKlikk(r, u, tol, iFila) {
+    const bygg = Ror.byggLinjer(r, this.app.P.mal, iFila);
+    let valgt = null, best = Infinity;
+    for (const p of bygg.enslige.concat(bygg.objekter)) {
+      const d = Math.hypot(p.o - u.x, p.n - u.y);
+      if (d <= tol && d < best) { best = d; valgt = { ider: [p.id], kode: p.kode, lengde: 0 }; }
+    }
+    if (!valgt) {
+      for (const l of bygg.linjer) {
+        for (let k = 1; k < l.xy.length; k++) {
+          const d = Ror.avstandTilStrekk(u, l.xy[k - 1], l.xy[k]);
+          if (d <= tol && d < best) { best = d; valgt = { ider: l.punkter.map(p => p.id), kode: l.kode, lengde: l.lengde }; }
+        }
+      }
+    }
+    if (!valgt) { this._bom(tol, 'Klikk på en rørstrek eller et punkt'); return; }
+    this._navnValgt = valgt;
+    Kart.tegnRor();
+    this.navnDialog(valgt);
+  },
+
+  /** Spør om det nye navnet til punktene i `valgt` ({ider, kode, lengde}). */
+  navnDialog(valgt) {
+    const app = this.app, r = app.P.ror;
+    const boks = document.getElementById('dialog');
+    const innhold = document.getElementById('dialoginnhold');
+    const lukkeknapp = document.getElementById('dialogLukk');
+    const pts = valgt.ider.map(id => r.punkter.find(q => q.id === id)).filter(Boolean);
+    const omdopt = pts.filter(p => p.maaltKode !== undefined);
+    const maalt = [...new Set(omdopt.map(p => p.maaltKode))];
+    const koder = Object.keys(r.koder || {}).sort((a, b) => a.localeCompare(b, 'nb'));
+    document.getElementById('dialogtittel').textContent = 'Gi navn';
+    innhold.innerHTML = `
+      <p class="notis" style="font-size:13px"><b>${escapeHtml(valgt.kode)}</b> · ${pts.length} punkt${
+        valgt.lengde ? ' · ' + Rapport.tall(valgt.lengde, 1) + ' m' : ''}${
+        maalt.length ? ` · målt som ${maalt.map(k => '«' + escapeHtml(k) + '»').join(', ')}` : ''}</p>
+      <div class="rorinnstilling"><label for="rorNyttNavn">Nytt navn</label>
+        <input id="rorNyttNavn" list="rorNavneliste" autocomplete="off" value="${escapeAttr(valgt.kode)}">
+        <datalist id="rorNavneliste">${koder.map(k => `<option value="${escapeAttr(k)}">`).join('')}</datalist></div>
+      <p class="notis">Velg en kode som finnes, så blir biten en del av den ledningen. Skriv et nytt navn, så blir den
+        en egen ledning – slik skilles to ledninger som har fått samme navn. Er ikke hele biten feil, klipp den først
+        med ✂ Bryt. Det målte navnet står, og kan settes tilbake.</p>
+      <div class="knapperad" style="justify-content:flex-end">
+        ${omdopt.length ? '<button class="knapp" id="rorNavnTilbake">Tilbake til målt navn</button>' : ''}
+        <button class="knapp" id="rorNavnAvbryt">Avbryt</button>
+        <button class="knapp primaer" id="rorNavnOk">Gi navn</button>
+      </div>`;
+    const gammelLukk = lukkeknapp.onclick;
+    const lukk = () => {
+      boks.classList.add('skjult');
+      lukkeknapp.onclick = gammelLukk;
+      this._navnValgt = null;
+      Kart.tegnRor();
+    };
+    lukkeknapp.onclick = lukk;
+    const felt = innhold.querySelector('#rorNyttNavn');
+    const gi = (kode, merk, tekst) => {
+      app.merk(merk);
+      const n = Ror.giNavn(r, valgt.ider, kode);
+      lukk();
+      app.status(n ? tekst(n) : 'Ingenting å endre – punktene heter det alt');
+      app.tegnAlt();
+      app.planlegg(30);
+      this.vis();
+    };
+    innhold.querySelector('#rorNavnOk').onclick = () => {
+      const ny = String(felt.value || '').trim();
+      if (!ny) { felt.focus(); app.status('Skriv et navn, eller velg en kode som finnes'); return; }
+      const fantes = !!r.koder[ny];
+      gi(ny, `ga ${valgt.kode} navnet ${ny}`, n => `${n} punkt heter nå «${ny}»${fantes
+        ? ' – de er en del av den ledningen' : ' – en egen ledning. Se kodetabellen for dimensjon og farge'}. Angre med Ctrl+Z`);
+    };
+    felt.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); innhold.querySelector('#rorNavnOk').click(); } };
+    innhold.querySelector('#rorNavnAvbryt').onclick = lukk;
+    const tilbake = innhold.querySelector('#rorNavnTilbake');
+    if (tilbake) tilbake.onclick = () => gi(null, 'satte målt navn tilbake', n => `${n} punkt har navnet de ble målt med igjen`);
+    boks.classList.remove('skjult');
+    felt.focus();
+    felt.select();
   },
 
   /**
@@ -501,7 +591,7 @@ const RorUI = {
     const slettet = !p.lagtTil && r.retting.av.includes(id);
     document.getElementById('dialogtittel').textContent = p.lagtTil ? 'Nytt punkt' : `Punkt ${p.nr}`;
     innhold.innerHTML = `
-      <p class="notis" style="font-size:13px">${escapeHtml(p.kode)}${p.lagtTil ? ' · lagt til her, ikke målt' : ' · målt'}
+      <p class="notis" style="font-size:13px">${escapeHtml(p.kode)}${p.maaltKode !== undefined ? ` (målt som «${escapeHtml(p.maaltKode)}»)` : ''}${p.lagtTil ? ' · lagt til her, ikke målt' : ' · målt'}
         ${flyttet ? ` · flyttet ${t(Math.hypot(fra.o - p.o, fra.n - p.n), 2)} m fra der det ble målt` : ''}
         ${slettet ? ' · slettet – det er ikke med i røret' : ''}</p>
       ${p.lagtTil
@@ -1229,13 +1319,15 @@ const RorUI = {
         : 'En muffe eller et bend som er målt som eget punkt midt i et hull, blir et punkt på røret – når systemet og dimensjonen passer, og bare der det binder to biter sammen.'}</p>
       <h3>Retting</h3>
       <p class="notis">Slått av: ${ret.av.length} punkt · brudd: ${ret.brudd.length} · koblinger: ${ret.koble.length}
-        · flyttet: ${Object.keys(ret.flytt || {}).length} punkt · lagt til: ${(ret.nye || []).length} punkt.
-        Bruk knappene i kartet for å rette – med «Endre rør» drar du punktene, og et klikk på røret setter inn et nytt.</p>
+        · flyttet: ${Object.keys(ret.flytt || {}).length} punkt · lagt til: ${(ret.nye || []).length} punkt
+        · nytt navn: ${Object.keys(ret.navn || {}).length} punkt.
+        Bruk knappene i kartet for å rette – med «Endre rør» drar du punktene, og et klikk på røret setter inn et nytt.
+        Har en bit fått feil navn, klipp den ut med «Bryt» og gi den riktig med «Gi navn».</p>
       ${laast ? `<p class="notis">Punktene kommer fra Makin og byttes bare ut av «Hent fra Makin». Skal en annen
         fil inn, eller vil du ha et øyeblikksbilde som står stille, lag en kopi – den er et vanlig røranlegg.</p>` : ''}
       <div class="knapperad">
         <button class="knapp" id="rorTilbakestill"${ret.av.length + ret.brudd.length + ret.koble.length
-          + Object.keys(ret.flytt || {}).length + (ret.nye || []).length ? '' : ' disabled'}>Tilbakestill rettinger</button>
+          + Object.keys(ret.flytt || {}).length + (ret.nye || []).length + Object.keys(ret.navn || {}).length ? '' : ' disabled'}>Tilbakestill rettinger</button>
         ${laast ? '<button class="knapp" id="makinFaneKopi">Lag en kopi</button>'
           : '<button class="knapp" id="rorImportNy">Importer nyere fil…</button>'}
       </div>`;
@@ -1266,7 +1358,8 @@ const RorUI = {
     };
     e.querySelector('#rorTilbakestill').onclick = async () => {
       if (!await app.bekreft('Ta bort alle rettingene? Punktene som er slått av kommer tilbake, '
-        + 'brudd og koblinger forsvinner, flyttede punkt går tilbake dit de ble målt, og punktene du har lagt til forsvinner – men du kan angre etterpå.', 'Tilbakestill')) return;
+        + 'brudd og koblinger forsvinner, flyttede punkt går tilbake dit de ble målt, punktene du har lagt til forsvinner, '
+        + 'og punkt med nytt navn får navnet de ble målt med – men du kan angre etterpå.', 'Tilbakestill')) return;
       app.merk('tilbakestilte rettinger');
       r.retting = Ror.nyRetting();
       Ror.brukRetting(r);

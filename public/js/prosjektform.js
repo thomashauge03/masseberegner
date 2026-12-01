@@ -244,6 +244,11 @@ function _rettRorfelt(a, R) {
       const io = erObjekt(p.innmaalt) ? tall(p.innmaalt.o) : null, inn = erObjekt(p.innmaalt) ? tall(p.innmaalt.n) : null;
       if (io !== null && inn !== null) p.innmaalt = { o: io, n: inn }; else delete p.innmaalt;
     }
+    // navnet punktet ble målt med, når brukeren har gitt det et nytt – se Ror.giNavn
+    if (p.maaltKode !== undefined) {
+      if (p.maaltKode != null && typeof p.maaltKode !== 'object' && String(p.maaltKode).trim()) p.maaltKode = String(p.maaltKode);
+      else delete p.maaltKode;
+    }
     punkter.push(p);
   }
   a.ror.punkter = punkter;
@@ -264,7 +269,13 @@ function _rettRorfelt(a, R) {
     if (o !== null && n !== null) flytt[String(pid)] = { o, n };
   }
   ret.flytt = flytt;
-  ret.nye = ret.nye.filter(erObjekt).map(q => {
+  // nye navn: id → kode, begge tekst – en tom kode er ikke et navn
+  const navn = {};
+  for (const [pid, k] of Object.entries(erObjekt(ret.navn) ? ret.navn : {})) {
+    if (k != null && typeof k !== 'object' && String(k).trim()) navn[String(pid)] = String(k).trim();
+  }
+  ret.navn = navn;
+  ret.nye =ret.nye.filter(erObjekt).map(q => {
     const o = tall(q.o), n = tall(q.n), z = tall(q.z), nr = tall(q.nr);
     if (!id(q.id) || o === null || n === null || z === null) return null;
     const ut = { id: String(q.id), nr: nr !== null ? nr : 0, kode: q.kode != null && String(q.kode).trim() ? String(q.kode) : 'UTEN KODE', o, n, z };

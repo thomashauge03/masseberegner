@@ -202,7 +202,7 @@ const Nettlesertest = {
       'grensesnittbredder', 'panelhoder',
       'tomt', 'tomteksport', 'tomterydding', 'tomtsnittOverbygning',
       'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag', 'tegningLager', 'tegningPdf', 'tegningA', 'tegningB', 'tegningC',
-      'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett',
+      'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn',
       'rorProfil', 'ror3d', 'rorRapport', 'rorPdf', 'rorForklaring',
       'groftBeregning', 'groftFane', 'groftKoder', 'groftVerktoy', 'groftKnutepunkt', 'groftProfil', 'groft3d',
       'groftRapport', 'groftAvstiving',
@@ -11562,6 +11562,78 @@ ${ov.join('\n')}
       await App.angre();
       this.sjekk('og sammenslåingen', innmalte().length === 3, String(innmalte().length));
     } finally {
+      await this._rorTilbake(foer);
+    }
+  },
+
+  /**
+   * «Gi navn»: en bit av 90PE klippes ut med «Bryt» og får et nytt navn –
+   * den blir en egen ledning med egen rad i kodetabellen, høydene står, og
+   * «Tilbake til målt navn» og angre gjør den hel igjen.
+   */
+  async rorNavn() {
+    const foer = JSON.stringify(App.P);
+    try {
+      App.P = App.nyttProsjekt();
+      await RorUI.importerTekst(this._rorXml(), 'asbuilts_Prove.xml', {}, { sone: 32, maal: 'nytt' });
+      await this.ventPaBeregning(30000);
+      const o = Geo.tilUtm(58.1412, 7.0705, 32);
+      const ll = (x, y) => { const g = Geo.fraUtm(o.x + x, o.y + y, 32); return L.latLng(g.lat, g.lon); };
+      const r = () => App.P.ror;
+      const iFila = p => ({ x: p.o, y: p.n });
+      const linjer = () => Ror.byggLinjer(r(), App.P.mal, iFila).linjer;
+      const xer = l => l.punkter.map(p => Math.round(p.o - o.x)).sort((a, b) => a - b).join(',');
+      const klikk = (modus, x, y) => { Kart.kart.setView(ll(x, y), 19, { animate: false }); RorUI.kartklikk(modus, ll(x, y)); };
+      this.sjekk('knappen «Gi navn» vises', !document.getElementById('verktoyRorNavn').classList.contains('skjult'));
+      const hoyder = r().punkter.map(p => p.z).join(',');
+      // klipp 90PE mellom 30 og 40, og mellom 60 og 70
+      Kart.settModus('rorBryt');
+      klikk('rorBryt', 35, 0);
+      klikk('rorBryt', 65, 0);
+      await this.ventPaBeregning(30000);
+      this.sjekk('to brudd', r().retting.brudd.length === 2, JSON.stringify(r().retting.brudd));
+      Kart.settModus('rorNavn');
+      this.sjekk('modusen står på', Kart.modus === 'rorNavn'
+        && document.getElementById('verktoyRorNavn').classList.contains('aktiv'));
+      klikk('rorNavn', 45, 0);
+      const felt = document.getElementById('rorNyttNavn');
+      this.sjekk('et klikk på biten åpner dialogen med navnet den har', !!felt && felt.value === '90PE',
+        felt ? felt.value : 'ingen dialog');
+      this.sjekk('  og hele biten er valgt: 40, 50 og 60', !!RorUI._navnValgt && RorUI._navnValgt.ider.length === 3,
+        JSON.stringify(RorUI._navnValgt));
+      this.sjekk('  og den er markert i kartet', !!document.querySelector('.rornavnvalgt'));
+      this.sjekk('  ingen «Tilbake» før den har fått nytt navn', !document.getElementById('rorNavnTilbake'));
+      felt.value = '90PE B';
+      document.getElementById('rorNavnOk').click();
+      await this.ventPaBeregning(30000);
+      await this.vent(300);
+      const b = linjer().filter(l => l.kode === '90PE B');
+      this.sjekk('biten er en egen ledning med nytt navn', b.length === 1 && xer(b[0]) === '40,50,60', b.map(xer).join(' | '));
+      const v = linjer().filter(l => l.kode === '90PE');
+      this.sjekk('  og 90PE står på hver side: 0–30, og fra 70', v.some(l => xer(l) === '0,10,20,30')
+        && v.some(l => xer(l).startsWith('70,')) && !v.some(l => /(^|,)(40|50|60)(,|$)/.test(xer(l))), v.map(xer).join(' | '));
+      const k = r().koder['90PE B'];
+      this.sjekk('  ny rad i kodetabellen: rør, ⌀90, med', !!k && k.form === 'linje' && k.dim === 90 && k.vis !== false, JSON.stringify(k));
+      this.sjekk('  høydene står', r().punkter.map(p => p.z).join(',') === hoyder);
+      this.sjekk('  dialogen er lukket og valget nullstilt', document.getElementById('dialog').classList.contains('skjult') && !RorUI._navnValgt);
+      this.sjekk('  beregningen har ledningen', !!(App.resultat && App.resultat.linjer && App.resultat.linjer.some(l => l.kode === '90PE B')));
+      const fane = document.getElementById('rorInnhold');
+      this.sjekk('  fanen teller navnet som retting', !fane || /nytt navn: 3 punkt/.test(fane.textContent), fane && fane.textContent.slice(0, 80));
+      // tilbake til målt navn
+      klikk('rorNavn', 45, 0);
+      const tilbake = document.getElementById('rorNavnTilbake');
+      this.sjekk('et nytt klikk viser «Tilbake til målt navn»', !!tilbake);
+      if (tilbake) tilbake.click();
+      await this.ventPaBeregning(30000);
+      this.sjekk('  og etterpå heter biten 90PE igjen', !linjer().some(l => l.kode === '90PE B')
+        && Object.keys(r().retting.navn).length === 0);
+      await App.angre();
+      await this.vent(400);
+      this.sjekk('angre gir det nye navnet tilbake', linjer().some(l => l.kode === '90PE B'), JSON.stringify(r().retting.navn));
+      Kart.settModus('rediger');
+    } finally {
+      const d = document.getElementById('dialog');
+      if (d && !d.classList.contains('skjult')) document.getElementById('dialogLukk').click();
       await this._rorTilbake(foer);
     }
   },
