@@ -10681,13 +10681,22 @@ const Nettlesertest = {
       a.ror.koder = Ror.koderFra(les.punkter);
       a.ror.groft.strekninger.push({ fra: les.punkter[0].id, til: les.punkter[3].id, fjell: 0.5 });
       App.P.anlegg.push(a);
+      // et prosjekt med et røranlegg er bestemt – kjøres gruppa alene, står det ellers som ubestemt, uten steg
+      delete App.P.ubestemt;
       App.byttAnlegg(a.id);
       await this.ventPaBeregning(30000);
       this.sjekk('med grøft regnes grøfta', !!(App.resultat && App.resultat.groft));
       App.visFane('ror');
       await this.vent(60);
-      const av = id('groftAv');
-      this.sjekk('Rør-fanen har knappen som slår grøfta av', !!av && av.offsetParent !== null);
+      this.sjekk('Rør-fanen har knappen som slår grøfta av', !!id('groftAv') && id('groftAv').offsetParent !== null);
+      /* I GRØFT-STEGET. Det var der brukeren lette etter knappen. */
+      StegUI.tilSteg('groft');
+      await this.vent(60);
+      const snar = tekst => [...id('stegsnarveier').querySelectorAll('button')].find(b => b.textContent.includes(tekst));
+      const av = snar('Slå av grøft');
+      this.sjekk('Grøft-steget har knappen som slår grøfta av', !!av && av.offsetParent !== null,
+        id('stegsnarveier').textContent);
+      this.sjekk('    og ikke den som slår den på', !snar('Slå på grøft'));
       let kall = 0;
       const ekte = Groft.beregn;
       Groft.beregn = function () { kall++; return ekte.apply(this, arguments); };
@@ -10702,8 +10711,12 @@ const Nettlesertest = {
         let kanter = 0;
         Kart.lag.ror.eachLayer(l => { if (l.options && l.options.dashArray === '4 3') kanter++; });
         this.sjekk('ingen grøftekant på kartet', kanter === 0, kanter + ' kanter');
-        this.sjekk('Grøft-steget er borte', !StegUI.liste('ror', a).some(s => s.id === 'groft')
-          && ![...document.querySelectorAll('#steglinje .stegknapp')].some(k => k.dataset.stegId === 'groft'));
+        const gKnapp = [...document.querySelectorAll('#steglinje .stegknapp')].find(k => k.dataset.stegId === 'groft');
+        this.sjekk('Grøft-steget står, og heter «Grøft av»', !!gKnapp && /Grøft av/.test(gKnapp.textContent), gKnapp && gKnapp.textContent);
+        this.sjekk('man står fortsatt i Grøft-steget', StegUI.aktivt() === 'groft', StegUI.aktivt());
+        this.sjekk('hjelpelinja sier at grøfta er av', /slått av/i.test(id('steghjelp').textContent), id('steghjelp').textContent);
+        this.sjekk('Grøft-steget har nå knappen som slår den på', !!snar('Slå på grøft') && !snar('Slå av grøft'),
+          id('stegsnarveier').textContent);
         this.sjekk('Grøft på strekning og Felles grøft er borte', id('verktoyGroftStrekning').classList.contains('skjult')
           && id('verktoyGroftSammen').classList.contains('skjult'));
         this.sjekk('grøftejusteringene blir liggende', a.ror.groft.strekninger.length === 1);
@@ -10723,14 +10736,15 @@ const Nettlesertest = {
         await App.gjorOm();
         await this.ventPaBeregning(30000);
         this.sjekk('Gjør om slår den av igjen', App.anlegg().ror.utenGroft === true);
-        App.visFane('ror');
+        StegUI.tilSteg('groft');
         await this.vent(40);
         kall = 0;
-        id('groftPaa').click();
+        snar('Slå på grøft').click();
         await this.ventPaBeregning(30000);
         this.sjekk('slått på igjen regnes grøfta', !App.anlegg().ror.utenGroft && kall > 0 && !!App.resultat.groft, kall + ' kall');
-        this.sjekk('    og Grøft-steget er tilbake',
-          [...document.querySelectorAll('#steglinje .stegknapp')].some(k => k.dataset.stegId === 'groft'));
+        const gK = [...document.querySelectorAll('#steglinje .stegknapp')].find(k => k.dataset.stegId === 'groft');
+        this.sjekk('    og steget heter Grøft igjen', !!gK && !/Grøft av/.test(gK.textContent) && /Grøft/.test(gK.textContent));
+        this.sjekk('    og grøfteverktøyene er tilbake', !id('verktoyGroftStrekning').classList.contains('skjult'));
       } finally {
         Groft.beregn = ekte;
       }

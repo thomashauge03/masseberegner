@@ -64,7 +64,9 @@ const StegUI = {
       { id: 'rett', navn: 'Rett opp', fane: 'ror',
         hjelp: 'Klikk der rørene ikke skal henge sammen, og koble endene som hører sammen.' },
       { id: 'groft', navn: 'Grøft', fane: 'ror', panel: 'ror', groft: true,
-        hjelp: 'Se grøfta i profilen under kartet. Klikk to punkt for egne mål på en strekning.' },
+        snarveier: ['kall:GroftUI.slaAv', 'kall:GroftUI.slaPaa'], navnUten: 'Grøft av',
+        hjelp: 'Se grøfta i profilen under kartet. Klikk to punkt for egne mål på en strekning. Trenger du bare ledningsnettet, slå av grøfta.',
+        hjelpUten: 'Grøfta er slått av – bare ledningsnettet regnes: rørene, lengdene og overdekningen. Slå den på når du trenger grøft og masser.' },
       { id: 'rapport', navn: 'Rapport', fane: 'eksport',
         snarveier: ['klikk:knappRapport', 'klikk:knappPdf', 'fane:eksport'],
         hjelp: 'Lag oversiktskart, utsnitt til stikning, rapport eller filer til maskinen.' }
@@ -75,7 +77,9 @@ const StegUI = {
       { id: 'kummer', navn: 'Kummer og fall', fane: 'ror',
         hjelp: 'Klikk på en trase for å sette en kum, eller snu fallretningen.' },
       { id: 'groft', navn: 'Grøft', fane: 'ror', panel: 'ror', groft: true,
-        hjelp: 'Se grøfta i profilen under kartet. Klikk to punkt for egne mål på en strekning.' },
+        snarveier: ['kall:GroftUI.slaAv', 'kall:GroftUI.slaPaa'], navnUten: 'Grøft av',
+        hjelp: 'Se grøfta i profilen under kartet. Klikk to punkt for egne mål på en strekning. Trenger du bare ledningsnettet, slå av grøfta.',
+        hjelpUten: 'Grøfta er slått av – bare ledningsnettet regnes: rørene, lengdene og overdekningen. Slå den på når du trenger grøft og masser.' },
       { id: 'rapport', navn: 'Rapport', fane: 'eksport',
         snarveier: ['klikk:knappRapport', 'klikk:knappPdf', 'fane:eksport'],
         hjelp: 'Lag oversiktskart, rapport eller filer til maskinen.' }
@@ -126,14 +130,26 @@ const StegUI = {
   },
 
   /**
-   * Stegene anlegget faktisk har. Et røranlegg med «Regn grøft» av har bare
-   * ledningsnettet, og da finnes ikke Grøft-steget – man går rett fra Rett
-   * opp til Rapport.
+   * Stegene anlegget har. GRØFT-STEGET STÅR OGSÅ NÅR GRØFTA ER AV: det var
+   * der brukeren lette etter knappen som slår den av, og det er der knappen
+   * som slår den på igjen, må stå. Steget heter da «Grøft av» – se navnFor.
    */
-  liste(type, anlegg) {
-    const s = this.STEG[type] || [];
-    const uten = !!(anlegg && anlegg.ror && anlegg.ror.utenGroft);
-    return uten ? s.filter(x => !x.groft) : s;
+  liste(type, anlegg) {   // eslint-disable-line no-unused-vars
+    return this.STEG[type] || [];
+  },
+
+  _utenGroft(anlegg) { return !!(anlegg && anlegg.ror && anlegg.ror.utenGroft); },
+
+  /** Navnet i steglinja – «Grøft av» når grøfta er slått av for anlegget. */
+  navnFor(steg, anlegg) {
+    if (!steg) return '';
+    return steg.groft && steg.navnUten && this._utenGroft(anlegg) ? steg.navnUten : steg.navn;
+  },
+
+  /** Hjelpelinja – sier fra når grøfta er slått av. */
+  hjelpFor(steg, anlegg) {
+    if (!steg) return '';
+    return steg.groft && steg.hjelpUten && this._utenGroft(anlegg) ? steg.hjelpUten : steg.hjelp;
   },
 
   /** Steget man starter i: det første, eller det andre når anlegget har innhold. */
@@ -241,29 +257,29 @@ const StegUI = {
       k.type = 'button';
       k.className = 'stegknapp' + (besokt.has(s.id) && s.id !== steg ? ' besokt' : '');
       k.dataset.stegId = s.id;
-      k.title = s.hjelp;
+      k.title = this.hjelpFor(s, t.anlegg);
       if (s.id === steg) k.setAttribute('aria-current', 'step');
       const nr = document.createElement('span');
       nr.className = 'stegnr';
       nr.textContent = besokt.has(s.id) && s.id !== steg ? '✓' : String(i + 1);
       const navn = document.createElement('span');
       navn.className = 'stegnavn';
-      navn.textContent = s.navn;
+      navn.textContent = this.navnFor(s, t.anlegg);
       k.append(nr, navn);
       k.onclick = () => this.tilSteg(s.id);
       linje.appendChild(k);
     });
-    this._fyllPanel(liste.find(s => s.id === steg), liste);
+    this._fyllPanel(liste.find(s => s.id === steg), liste, t.anlegg);
     // tverrprofilen finnes bare for en veg – byttes anlegget, går telefonen til profilen
     if (rute.dataset.mobilvis === 'tverr' && type !== 'veg') this.mobilVis('tverr');
   },
 
   /** Hjelpelinja, snarveiene og «Neste» i stegpanelet. */
-  _fyllPanel(steg, liste) {
+  _fyllPanel(steg, liste, anlegg) {
     const hjelp = document.getElementById('steghjelp');
     const snar = document.getElementById('stegsnarveier');
     const neste = document.getElementById('stegNeste');
-    if (hjelp) hjelp.textContent = steg ? steg.hjelp : '';
+    if (hjelp) hjelp.textContent = steg ? this.hjelpFor(steg, anlegg) : '';
     if (hjelp) hjelp.classList.toggle('skjult', !steg);
     if (snar) {
       snar.innerHTML = '';
@@ -277,7 +293,7 @@ const StegUI = {
       const n = i >= 0 ? liste[i + 1] : null;
       neste.classList.toggle('skjult', !n);
       if (n) {
-        neste.textContent = 'Neste: ' + n.navn + ' →';
+        neste.textContent = 'Neste: ' + this.navnFor(n, anlegg) + ' →';
         neste.onclick = () => this.tilSteg(n.id);
       }
     }
@@ -309,12 +325,22 @@ const StegUI = {
     } else if (art === 'kall') {
       /* Modulene er `const` på toppnivå og står derfor ikke på `window` –
          hver funksjon en snarvei kan kalle, står her med navnet sitt. */
+      /* Det tredje leddet sier når snarveien vises: grøfteknappene står bare
+         én om gangen – av når grøfta regnes, på når den er slått av. */
+      const anl = this._app && this._app.anlegg ? this._app.anlegg() : null;
+      const uten = this._utenGroft(anl);
+      const harGroft = typeof GroftUI !== 'undefined' && GroftUI.settAv;
       const KALL = {
-        'TinUI.velgFil': ['📂 Hent punkter fra fil', () => typeof TinUI !== 'undefined' && TinUI.velgFil()]
+        'TinUI.velgFil': ['📂 Hent punkter fra fil', () => typeof TinUI !== 'undefined' && TinUI.velgFil(), true],
+        'GroftUI.slaAv': ['⊘ Slå av grøft', () => GroftUI.settAv(true), harGroft && !uten,
+          'Bare ledningsnettet: rørene, lengdene og overdekningen – ingen grøft og ingen gravemasser. Målene blir liggende.'],
+        'GroftUI.slaPaa': ['⊓ Slå på grøft', () => GroftUI.settAv(false), harGroft && uten,
+          'Regn grøft og masser for rørene igjen']
       };
       const k = KALL[mal];
-      if (!k) return null;
+      if (!k || !k[2]) return null;
       b.textContent = k[0];
+      if (k[3]) b.title = k[3];
       b.onclick = k[1];
     } else return null;
     return b;

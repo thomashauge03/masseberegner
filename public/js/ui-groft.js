@@ -167,18 +167,9 @@ const GroftUI = {
       };
     }
     const r = app.P.ror;
-    // grøfta av og på – en knapp som kan angres, og ingen høyder endres
-    const settAv = av => {
-      app.merk(av ? 'slo av grøfta' : 'slo på grøfta');
-      if (av) r.utenGroft = true; else delete r.utenGroft;
-      app.visAnleggsvelger();
-      app.tegnAlt();
-      app.planlegg(30);
-      app.status(av ? 'Grøfta er slått av – bare ledningsnettet regnes' : 'Grøfta regnes igjen');
-    };
     const av = rot.querySelector('#groftAv'), paa = rot.querySelector('#groftPaa');
-    if (av) av.onclick = () => settAv(true);
-    if (paa) paa.onclick = () => settAv(false);
+    if (av) av.onclick = () => this.settAv(true);
+    if (paa) paa.onclick = () => this.settAv(false);
     for (const knapp of rot.querySelectorAll('[data-groftendre]')) {
       knapp.onclick = () => this.dialog(r.groft.strekninger[+knapp.dataset.groftendre], +knapp.dataset.groftendre);
     }
@@ -196,6 +187,22 @@ const GroftUI = {
         app.tegnAlt(); app.planlegg(30);
       };
     }
+  },
+
+  /**
+   * «Regn grøft» av og på for anlegget som er oppe – fra Rør-fanen og fra
+   * Grøft-steget. En knapp som kan angres; ingen høyder endres, og målene og
+   * justeringene blir liggende.
+   */
+  settAv(av) {
+    const app = this.app, r = app.P && app.P.ror;
+    if (!r) return;
+    app.merk(av ? 'slo av grøfta' : 'slo på grøfta');
+    if (av) r.utenGroft = true; else delete r.utenGroft;
+    app.visAnleggsvelger();
+    app.tegnAlt();
+    app.planlegg(30);
+    app.status(av ? 'Grøfta er slått av – bare ledningsnettet regnes' : 'Grøfta regnes igjen');
   },
 
   /** Grøftemål per kode. Tomt felt = anleggets verdi, som står som plassholder. */

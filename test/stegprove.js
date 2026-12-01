@@ -64,12 +64,19 @@ console.log('3b. Uten grøft – bare ledningsnettet');
 const utenG = { type: 'ror', ror: { utenGroft: true } };
 const medG = { type: 'ror', ror: {} };
 const lid = (type, a) => StegUI.liste(type, a).map(s => s.id).join(',');
-paastand('rør uten grøft hopper over Grøft', lid('ror', utenG) === 'hent,rett,rapport', lid('ror', utenG));
+/* GRØFT-STEGET STÅR OGSÅ NÅR GRØFTA ER AV. Det var der brukeren lette etter
+   knappen – og der knappen som slår den på igjen, må stå. Steget heter da
+   «Grøft av», så man ser det i steglinja. */
+paastand('rør uten grøft beholder Grøft-steget', lid('ror', utenG) === 'hent,rett,groft,rapport', lid('ror', utenG));
 paastand('rør med grøft har alle fire', lid('ror', medG) === 'hent,rett,groft,rapport', lid('ror', medG));
-paastand('tegnede rør uten grøft hopper over Grøft', lid('rorplan', { type: 'ror', ror: { plan: {}, utenGroft: true } }) === 'trase,kummer,rapport');
+const gSteg = a => StegUI.liste('ror', a).find(s => s.id === 'groft');
+paastand('uten grøft heter steget «Grøft av»', StegUI.navnFor(gSteg(utenG), utenG) === 'Grøft av', StegUI.navnFor(gSteg(utenG), utenG));
+paastand('med grøft heter steget «Grøft»', StegUI.navnFor(gSteg(medG), medG) === 'Grøft');
+paastand('uten grøft sier hjelpelinja at den er av', /slått av/i.test(StegUI.hjelpFor(gSteg(utenG), utenG)), StegUI.hjelpFor(gSteg(utenG), utenG));
+paastand('Grøft-steget har knappene for av og på', JSON.stringify(gSteg(medG).snarveier) === '["kall:GroftUI.slaAv","kall:GroftUI.slaPaa"]',
+  JSON.stringify(gSteg(medG).snarveier));
 paastand('en veg har ingen grøft å slå av', lid('veg', { type: 'veg' }) === 'linje,hoyder,mal,masser,rapport');
-paastand('står man i Grøft når den slås av, havner man i første steg', StegUI.gyldig('ror', 'groft', utenG) === 'hent');
-paastand('uten anlegg gjelder hele lista', lid('ror', null) === 'hent,rett,groft,rapport');
+paastand('Grøft står seg når grøfta slås av', StegUI.gyldig('ror', 'groft', utenG) === 'groft');
 
 console.log('4. Merkene i index.html');
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
