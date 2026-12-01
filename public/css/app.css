@@ -370,6 +370,70 @@ body {
   width: 8px; height: 8px; border-radius: 50%;
   background: #fff; border: 2px solid var(--kant-sterk);
 }
+/* Fellesbasen: lagret på maskinen, men ikke sendt ennå. Et gult kvadrat i
+   motsatt hjørne av «ulagret»-prikken, så begge kan stå samtidig. */
+.knapp.ikke-sendt { position: relative; }
+.knapp.ikke-sendt::before {
+  content: ''; position: absolute; top: -4px; left: -4px;
+  width: 9px; height: 9px;
+  background: var(--hm-gul); border: 2px solid #000;
+}
+/* Med brukerknappen blir knapperaden i topplinja 470 px – bredere enn en
+   telefon (375). Da brytes raden, i stedet for at siden ruller sidelengs. */
+.topp .knapperad { flex-wrap: wrap; row-gap: 6px; max-width: 100%; }
+.brukerknapp { max-width: 100%; overflow-wrap: anywhere; }
+.brukerknapp.uten-nett { border-color: var(--hm-gul) !important; }
+.ikkesendt-merke {
+  display: inline-block; margin-left: 6px; padding: 0 5px;
+  border: 2px solid var(--hm-gul); color: var(--blekk);
+  font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+}
+.brukerpanel { max-width: calc(100vw - 16px); }
+.brukerpanel p { margin: 0; }
+.brukerpanel .brukerlinje { font-size: 13px; overflow-wrap: anywhere; }
+.brukerpanel .knapp { min-height: 44px; }
+.valgrad { justify-content: flex-end; flex-wrap: wrap; }
+.valgrad .knapp { min-height: 44px; }
+
+/* ── innloggingssida (fellesbasen) ───────────────────────
+   Over alt annet, også dialogane: utan innlogging finst ikkje prosjekta. */
+.innlogging {
+  position: fixed; inset: 0; z-index: 6000;
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px; overflow: auto;
+  background: var(--hm-svart);
+}
+.innloggingboks {
+  display: flex; flex-direction: column; gap: 12px;
+  width: min(380px, 100%);
+  padding: 0 20px 20px;
+  background: var(--flate-opp); color: var(--blekk);
+  border: 2px solid var(--kant-sterk);
+  box-shadow: 6px 6px 0 0 var(--hm-raud);
+}
+.innloggingmerke {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0 -20px 6px; padding: 14px 20px;
+  background: var(--hm-svart); border-bottom: 3px solid var(--hm-raud);
+}
+.innloggingmerke img { height: 28px; width: auto; display: block; }
+.innloggingboks h1 {
+  margin: 0; font-family: var(--skrift-tittel); font-weight: 700; font-size: 22px;
+  text-transform: uppercase; letter-spacing: .04em;
+}
+.innloggingboks label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; }
+.innloggingboks input {
+  min-height: 44px; padding: 8px 10px;
+  font-size: 16px;            /* under 16 px zoomar iPad og telefon inn ved trykk */
+  font-family: var(--skrift);
+  background: var(--flate-2); color: var(--blekk);
+  border: 2px solid var(--kant-sterk); border-radius: 0;
+}
+.innloggingboks input:focus { border-color: var(--hm-raud); }
+.innloggingboks .knapp { min-height: 44px; font-size: 14px; }
+.innloggingfeil { margin: 0; min-height: 1.3em; color: var(--raud); font-weight: 700; font-size: 13px; }
+.innloggingfeil:empty { min-height: 0; }
+
 .knappekolonne { display: flex; flex-direction: column; }
 
 /* ── rutenett ──────────────────────────────────────────── */

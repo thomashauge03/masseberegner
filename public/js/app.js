@@ -2665,9 +2665,13 @@ const App = {
     this.tegnAlt();
     this.status(this.P && this.P.ubestemt ? 'Klar. Velg om du skal regne på en veg eller en tomt.'
       : 'Klar. Velg «Tegn senterlinje» og klikk i kartet.');
+    /* Den felles basen: innlogging og første opplasting FØR såingen, så
+       demoen aldri legges i et lokalt lager når prosjektene er felles.
+       Uten oppsett går den rett tilbake (lokal modus). */
+    await Innlogging.start(this);
     try {
       const liste = await Lager.saFrø();
-      if (liste.length) this.status(`Klar. ${liste.length} lagrede prosjekt – trykk «Åpne».`);
+      if (liste.length) this.status(Innlogging.oppsummering || `Klar. ${liste.length} lagrede prosjekt – trykk «Åpne».`);
     } catch (e) { /* uten lager virker programmet fortsatt, bare uten lagring */ }
     // tegningsbyte etter slettede tegninger og prosjekt (se TegningUI.ryddLager)
     TegningUI.ryddLager().catch(() => { /* neste gang */ });
@@ -7908,6 +7912,8 @@ const App = {
     if (navn !== this._aapnetSom) {
       let finnes = null, lesefeil = null;
       try { finnes = await Lager.hent(navn); } catch (e) { lesefeil = e; }
+      // fellesbasen: tilgangen fjernet eller økta ute – det tar innloggingen seg av
+      if (lesefeil && Innlogging.vedFeil(lesefeil)) return;
       /* Fikk lageret ikke lest, vet vi ikke om navnet er i bruk. Her ble det
          lagret som om det ikke var det – rett over et prosjekt med samme navn. */
       if (lesefeil) {
@@ -7924,17 +7930,91 @@ const App = {
 
     this.P.navn = navn;
     try {
-      const rad = await Lager.lagre(this.P.navn, this.P);
+      const rad = await Lager.lagre(this.P.navn, this.P, this._navnebytte(navn));
+      // en annen har endret eller slettet det: ingenting er skrevet over, brukeren velger
+      if (rad && rad.konflikt) { await this.losKonflikt(navn, rad.konflikt); return; }
       this._lagretSom = JSON.stringify(this.P);
       this._aapnetSom = this.P.navn;
       this.visLagretMerke();
+      Innlogging.vedLagret(rad);
       this.status(rad && rad.reserve
         ? `Lagret «${this.P.navn}» – men bare i nettleserens reservelager. Ta en eksport til fil.`
-        : 'Lagret «' + this.P.navn + '»');
+        : rad && rad.ikkeSendt
+          ? `Lagret «${this.P.navn}» på maskinen – sendes til fellesbasen når nettet er tilbake`
+          : 'Lagret «' + this.P.navn + '»');
     } catch (e) {
+      if (this._lagretLokaltForInnlogging(navn, e)) return;
       this.status('Kunne ikke lagre: ' + e.message);
     }
   },
+
+  /** `{gammeltNavn}` når prosjektet har fått nytt navn – i fellesbasen er det et navnebytte. */
+  _navnebytte(navn) {
+    return this._aapnetSom && this._aapnetSom !== navn ? { gammeltNavn: this._aapnetSom } : undefined;
+  },
+
+  /**
+   * Fellesbasen sa «tilgang» eller «innlogging». Raden ligger på maskinen
+   * (den skrives før den sendes), så prosjektet regnes som lagret der – og
+   * sendes når man er logget inn igjen. Gir `true` når feilen er tatt hånd om.
+   */
+  _lagretLokaltForInnlogging(navn, e) {
+    if (!Innlogging.vedFeil(e)) return false;
+    if (Fellessynk.tolkFeil(e) === 'innlogging') {
+      this._lagretSom = JSON.stringify(this.P);
+      this._aapnetSom = navn;
+      this.visLagretMerke();
+    }
+    return true;
+  },
+
+  /**
+   * Konflikt i fellesbasen: noen andre har lagret eller slettet prosjektet
+   * etter at det ble åpnet. Ingenting er skrevet over; brukeren velger.
+   * Autolagringen står så lenge dialogen er oppe (`_konfliktApen`).
+   */
+  async losKonflikt(navn, k) {
+    this._konfliktApen = navn;
+    const felt = document.getElementById('prosjektnavn');
+    const bliKopi = svar => {
+      this.P.navn = svar.navn;
+      felt.value = svar.navn;
+      this._aapnetSom = svar.navn;
+      this._lagretSom = JSON.stringify(this.P);
+      this.visLagretMerke();
+    };
+    try {
+      const valg = await Innlogging.konflikt(navn, k);
+      const f = Lager.felles;
+      if (valg === 'hent') {
+        // min versjon legges til side først, så hentes deres
+        const kopi = await f.lagreSomNy(navn + ' (din kopi)', this.P);
+        await f.hentFraBasen(navn);
+        this._lagretSom = JSON.stringify(this.P);   // ingenting ulagret: det ligger i kopien
+        await this.apne(navn);
+        this.status(`Hentet ${k.endret_av || 'den andres'} versjon av «${navn}». Din ligger som «${kopi.navn}».`);
+      } else if (valg === 'kopi') {
+        const svar = await f.lagreSomNy(navn, this.P);
+        // originalen er deres, ikke en usendt konflikt. Uten nett: den hentes ved neste åpning.
+        try { await f.hentFraBasen(navn); } catch (e) { if (Fellessynk.tolkFeil(e) !== 'nett') throw e; }
+        bliKopi(svar);
+        this.status(`Lagret som «${svar.navn}» – «${navn}» er den andres versjon`);
+      } else if (valg === 'gjenopprett') {
+        await f.glemKonflikt(navn);
+        const svar = await f.lagreSomNy(navn, this.P);   // navnet er ledig etter myk sletting
+        bliKopi(svar);
+        this.status(`Gjenopprettet «${svar.navn}» med dine endringer`);
+      } else {
+        this.status(`Ikke lagret – «${navn}» er endret av en annen. Trykk Lagre for å velge.`);
+      }
+    } catch (e) {
+      if (!Innlogging.vedFeil(e)) this.status('Kunne ikke lagre: ' + ((e && e.message) || e));
+    } finally {
+      this._konfliktApen = null;
+      Innlogging.oppdaterMerke();
+    }
+  },
+  _konfliktApen: null,
 
   /* ---------------- lagres av seg selv ----------------
      En prosjektfil holder det som ble lagret. Den kan ikke holde det man
@@ -7991,6 +8071,8 @@ const App = {
 
   async autolagre() {
     if (this.autolagringPause > 0) return;
+    // en konflikt venter på brukerens valg – da lagres det ikke ved siden av
+    if (this._konfliktApen) return;
     if (!this.P || !this.harUlagret()) return;
     /* NAVNET ER PROSJEKTETS, IKKE FELTETS. Her ble feltet lest – også midt i
        skrivingen: «Veg Ydes» ble et eget prosjekt to sekunder etter siste
@@ -8014,6 +8096,7 @@ const App = {
       let finnes = null;
       // fikk lageret ikke lest, vet vi ikke om navnet er i bruk – da lagres det ikke av seg selv
       try { finnes = await Lager.hent(navn); } catch (e) {
+        if (Innlogging.vedFeil(e)) return;
         this.status(`Lagret ikke automatisk – fikk ikke sjekket om «${navn}» finnes fra før (${e.message})`);
         return;
       }
@@ -8025,14 +8108,21 @@ const App = {
 
     try {
       this.P.navn = navn;
-      const rad = await Lager.lagre(navn, this.P);
+      const rad = await Lager.lagre(navn, this.P, this._navnebytte(navn));
+      if (rad && rad.konflikt) { await this.losKonflikt(navn, rad.konflikt); return; }
       this._lagretSom = JSON.stringify(this.P);
       this._aapnetSom = navn;
       this.visLagretMerke();
+      Innlogging.vedLagret(rad);
       if (rad && rad.reserve) {
         this.status('Databasen tok ikke imot – lagret i reservelageret. Ta en eksport til fil.');
+      } else if (rad && rad.ikkeSendt) {
+        this.status(`Lagret «${navn}» på maskinen – sendes til fellesbasen når nettet er tilbake`);
       }
-    } catch (e) { this.status('Klarte ikke lagre automatisk: ' + e.message); }
+    } catch (e) {
+      if (this._lagretLokaltForInnlogging(navn, e)) return;
+      this.status('Klarte ikke lagre automatisk: ' + e.message);
+    }
   },
 
   visLagretMerke() {
@@ -8041,10 +8131,25 @@ const App = {
     const ulagret = this.harUlagret();
     k.classList.toggle('ulagret', ulagret);
     k.title = ulagret ? 'Det er endringer som ikke er lagret' : 'Alt er lagret';
+    if (Lager.felles) Innlogging.oppdaterMerke();   // «ikke sendt» står ved siden av
   },
 
   async apneDialog() {
-    const liste = await Lager.liste();
+    let liste;
+    try { liste = await Lager.liste(); }
+    catch (e) {
+      if (!Innlogging.vedFeil(e)) this.status('Fikk ikke hentet prosjektlista: ' + ((e && e.message) || e));
+      return;
+    }
+    const felles = !!Lager.felles;
+    /* I fellesbasen: hvem som lagret sist. En rad som ikke er sendt, har bare
+       bruker-id-en på maskinen – den får merket i stedet. */
+    const under = p => {
+      const tid = new Date(p.endret).toLocaleString('nb-NO');
+      if (!felles) return tid;
+      if (p.ikkeSendt) return `${tid} <span class="ikkesendt-merke">Ikke sendt</span>`;
+      return p.endretAv ? `${tid} · ${escapeHtml(p.endretAv)}` : tid;
+    };
     const innhold = document.getElementById('dialoginnhold');
     document.getElementById('dialogtittel').textContent = 'Prosjekter';
     innhold.innerHTML = `
@@ -8055,13 +8160,15 @@ const App = {
       </div>
       ${liste.length
         ? liste.map(p => `<div class="rad">
-            <span data-navn="${escapeAttr(p.navn)}">${escapeHtml(p.navn)}<br><small style="color:#97a5b6">${new Date(p.endret).toLocaleString('nb-NO')}</small></span>
+            <span data-navn="${escapeAttr(p.navn)}">${escapeHtml(p.navn)}<br><small style="color:#97a5b6">${under(p)}</small></span>
             <button class="knapp" data-eksport="${escapeAttr(p.navn)}">Eksporter</button>
             <button class="knapp" data-slett="${escapeAttr(p.navn)}">Slett</button>
           </div>`).join('')
         : '<p class="tomtekst">Ingen lagrede prosjekter ennå.</p>'}
-      <p class="notis" style="margin-top:12px">Prosjektene ligger i nettleseren på denne maskinen.
-      Eksporter en fil for å ta med prosjektet til en annen maskin eller ta sikkerhetskopi.</p>`;
+      <p class="notis" style="margin-top:12px">${felles
+        ? 'Prosjektene ligger i fellesbasen. Alle med tilgang ser dem.'
+        : `Prosjektene ligger i nettleseren på denne maskinen.
+      Eksporter en fil for å ta med prosjektet til en annen maskin eller ta sikkerhetskopi.`}</p>`;
 
     innhold.querySelectorAll('[data-navn]').forEach(el => { el.onclick = () => this.apne(el.dataset.navn); });
     // hentingen kan feile (se Lager.hent) – da sies det, ikke bare ingenting
@@ -8078,7 +8185,12 @@ const App = {
         if (!await this.bekreft(`Slette prosjektet «${navn}»? Dette kan ikke angres.`, 'Slett')) {
           return this.apneDialog();
         }
-        await Lager.slett(navn);
+        // i fellesbasen kan slettingen svikte (uten nett, endret av en annen) – det sies
+        try { await Lager.slett(navn); }
+        catch (e) {
+          if (!Innlogging.vedFeil(e)) this.status(`Slettet ikke «${navn}»: ${(e && e.message) || e}`);
+          return;
+        }
         /* DET ÅPNE PROSJEKTET: navnet og lagret-tilstanden må bort med det.
            Her ble de stående, og neste autolagring la prosjektet inn igjen –
            to sekunder etter «Dette kan ikke angres». Det som står oppe, blir
@@ -8138,6 +8250,7 @@ const App = {
     try {
       d = await Lager.hent(navn);
     } catch (e) {
+      if (Innlogging.vedFeil(e)) { fortsett(); return; }
       this.status('Klarte ikke åpne «' + navn + '»: ' + e.message);
       fortsett();
       return;

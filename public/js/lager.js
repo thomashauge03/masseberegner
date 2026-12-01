@@ -154,7 +154,8 @@ const Lager = {
    * @returns {Promise<{navn,endret,data,reserve:boolean}>} reserve er sant nar
    *   det bare ble lagret i localStorage, sa den som kaller kan si fra.
    */
-  async lagre(navn, data) { return this.felles ? this.felles.lagre(navn, data) : this._lagre(navn, data); },
+  /** `valg.gammeltNavn`: navnebytte i fellesbasen (det gamle navnet slettes der). Lokalt brukes det ikke. */
+  async lagre(navn, data, valg) { return this.felles ? this.felles.lagre(navn, data, valg) : this._lagre(navn, data); },
 
   async _lagre(navn, data) {
     const rad = { navn, endret: new Date().toISOString(), data };
@@ -255,11 +256,14 @@ const Lager = {
    * bygd til én tekst – nok til å sprenge minnet på et nettbrett. Fila lages
    * av biter (`Blob`), så hver PDF bare finnes som sin egen tekst.
    *
+   * `prosjekter`: lagt ved av den som allerede har dem (det usendte når
+   * tilgangen til fellesbasen er fjernet) – da hentes ingenting fra lageret.
+   *
    * @returns {Promise<{antall:number, mangler:string[]}>}
    */
-  async eksporterAlle() {
-    const liste = await this.liste();
-    const alle = [], mangler = [];
+  async eksporterAlle(prosjekter) {
+    const liste = Array.isArray(prosjekter) ? [] : await this.liste();
+    const alle = Array.isArray(prosjekter) ? prosjekter.filter(Boolean) : [], mangler = [];
     for (const p of liste) {
       let data = null;
       try { data = await this.hent(p.navn); } catch (e) { data = null; }

@@ -193,7 +193,7 @@ const Nettlesertest = {
           i bakgrunnen og ville rotet i prosjektet under dem som kom etter. */
     /* `bare` er for den som jobber med én ting: `Nettlesertest.kjor(['rorKart'])`
        kjører de prøvene med samme oppsett og opprydding som hele runden. */
-    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'fellesLokalModus', 'tegneLinje', 'profilverktoy', 'hoyder',
+    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'fellesLokalModus', 'fellesInnlogging', 'fellesKonflikt', 'fellesOpplasting', 'tegneLinje', 'profilverktoy', 'hoyder',
       'veiklasser', 'tverrprofil', 'grenser', 'eksport', 'linjeredigering',
       'autolagring', 'overskriving', 'tverrsnittAvlesning', 'pdfrapport',
       'pdfavlesning', 'pdfLerret', 'rapport', 'paneler', 'flereAnlegg', 'tverrsnittEnsidig',
@@ -354,6 +354,562 @@ const Nettlesertest = {
     this.sjekk('Lager._hent og Lager.hent gir det samme i lokal modus',
       !!a && JSON.stringify(a) === JSON.stringify(b));
     await Lager.slett(navn);
+  },
+
+  /* ---------------- 2c. felles base på, med en falsk base i nettleseren ---------------- */
+
+  /**
+   * En falsk fellesbase i minnet. Samme regler som lagre_prosjekt /
+   * slett_prosjekt (en kopi av FalskBase i test/fellesprosjekterprove.js –
+   * prøvefilene står hver for seg), pluss innloggingen: `start`, `loggInn`,
+   * `loggUt`, `bruker` og `harTilgang`. Styres med feltene `tilgang`
+   * (true | false | 'feil'), `nede` (uten nett) og `utlopt` (økta er gått ut).
+   * `lager` deles av flere visninger, så «Kari» kan lagre i den samme basen
+   * som appen ser. Alt her er oppdiktet.
+   */
+  lagFalskFellesbase(lager, brukere) {
+    const klon = v => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+    const levende = navn => lager.rader.find(r => r.navn === navn && !r.slettet) || null;
+    const sistSlettet = navn => lager.rader
+      .filter(r => r.navn === navn && r.slettet)
+      .sort((a, c) => String(c.slettet).localeCompare(String(a.slettet)))[0] || null;
+    const konflikt = (lev, slettet) => {
+      const r = lev || slettet || {};
+      return { ok: false, konflikt: {
+        versjon: r.versjon != null ? r.versjon : null,
+        endret: r.endret || null,
+        endret_av: r.endret_av || null,
+        slettet: slettet ? slettet.slettet : null,
+        slettet_av: slettet ? slettet.slettet_av : null
+      } };
+    };
+    const svarOk = r => ({ ok: true, versjon: r.versjon, endret: r.endret, endret_av: r.endret_av });
+    const na = () => new Date(Date.UTC(2026, 11, 1, 9, 42, 0) + (++lager.klokke) * 1000).toISOString();
+
+    const b = {
+      nede: false, tilgang: true, utlopt: false,
+      innlogget: null, sist: null,
+      _sjekk() {
+        if (b.nede) throw new TypeError('Failed to fetch');
+        if (b.utlopt) throw Object.assign(new Error('JWT expired'), { status: 401, code: 'PGRST301' });
+        if (b.tilgang === false) throw { code: '42501', message: 'Krever tilgang' };
+      },
+      _epost() { const u = b.bruker(); return u ? u.epost : null; },
+      async start() {
+        if (b.innlogget) return 'innlogget';
+        if (b.sist && b.nede) return 'uten-nett';
+        return 'utlogget';
+      },
+      async loggInn(epost, passord) {
+        if (b.nede) throw new Error('Fikk ikke kontakt – sjekk nettet');
+        const u = brukere[epost];
+        if (!u || u.passord !== passord) throw new Error('Feil e-post eller passord');
+        b.innlogget = { id: u.id, epost };
+        b.sist = b.innlogget;
+        b.utlopt = false;
+      },
+      async loggUt() { b.innlogget = null; b.sist = null; },
+      bruker() { return b.innlogget || b.sist || null; },
+      async harTilgang() {
+        if (b.nede) throw new TypeError('Failed to fetch');
+        if (b.tilgang === 'feil') throw Object.assign(new Error('Tidsavbrudd'), { status: 504 });
+        return b.tilgang === true;
+      },
+      async liste() {
+        b._sjekk();
+        return lager.rader.filter(r => !r.slettet).map(r => ({
+          navn: r.navn, versjon: r.versjon, endret: r.endret, endret_av: r.endret_av, innholdsnokkel: r.innholdsnokkel
+        }));
+      },
+      async hent(navn) {
+        b._sjekk();
+        const r = levende(navn);
+        return r ? { data: klon(r.data), versjon: r.versjon, endret: r.endret, endret_av: r.endret_av } : null;
+      },
+      async lagre(navn, data, forventet, nokkel) {
+        b._sjekk();
+        const epost = b._epost();
+        lager.kall.push({ hva: 'lagre', epost, navn, forventet });
+        const lev = levende(navn);
+        if (forventet == null) {
+          if (lev) return konflikt(lev, null);
+          const tidligere = lager.rader.filter(r => r.navn === navn).map(r => r.versjon);
+          const ny = {
+            navn, data: klon(data), versjon: tidligere.length ? Math.max(...tidligere) + 1 : 1,
+            innholdsnokkel: nokkel, endret: na(), endret_av: epost, slettet: null, slettet_av: null
+          };
+          lager.rader.push(ny);
+          return svarOk(ny);
+        }
+        if (lev) {
+          if (lev.versjon !== forventet) return konflikt(lev, null);
+          Object.assign(lev, { data: klon(data), versjon: lev.versjon + 1, endret: na(), endret_av: epost, innholdsnokkel: nokkel });
+          return svarOk(lev);
+        }
+        return konflikt(null, sistSlettet(navn));
+      },
+      async slett(navn, forventet) {
+        b._sjekk();
+        lager.kall.push({ hva: 'slett', epost: b._epost(), navn, forventet });
+        const lev = levende(navn);
+        if (!lev) return konflikt(null, sistSlettet(navn));
+        if (forventet == null || lev.versjon !== forventet) return konflikt(lev, null);
+        Object.assign(lev, { slettet: na(), slettet_av: b._epost() });
+        return svarOk(lev);
+      },
+      async lastOppTegning(id, bytes) {
+        b._sjekk();
+        if (lager.tegninger.has(id)) throw { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' };
+        lager.tegninger.set(id, new Uint8Array(bytes));
+      },
+      async hentTegning(id) {
+        b._sjekk();
+        const t = lager.tegninger.get(id);
+        return t ? new Uint8Array(t) : null;
+      }
+    };
+    return b;
+  },
+
+  /** Venter til `f()` er sann, høyst `ms`. */
+  async ventTil(f, ms = 4000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      try { if (f()) return true; } catch (e) { /* ikke ennå */ }
+      await this.vent(25);
+    }
+    try { return !!f(); } catch (e) { return false; }
+  },
+
+  /** Knappen med akkurat denne teksten under `rot`. */
+  knappMedTekst(rot, tekst) {
+    return [...(rot || document).querySelectorAll('button')].find(k => k.textContent.trim() === tekst) || null;
+  },
+
+  dialogTekst() {
+    const d = document.getElementById('dialog');
+    return d && !d.classList.contains('skjult') ? document.getElementById('dialoginnhold').textContent : '';
+  },
+
+  /** Logger inn gjennom skjemaet på innloggingssiden. */
+  fyllInnlogging(epost, passord) {
+    const side = document.getElementById('innlogging');
+    side.querySelector('input[type=email]').value = epost;
+    side.querySelector('input[type=password]').value = passord;
+    this.knappMedTekst(side, 'Logg inn').click();
+  },
+
+  /**
+   * Kjører `gjor` med en falsk fellesbase koblet inn, og legger ALT tilbake
+   * etterpå: `Lager.felles`, bufferet (byttet til et Map), nøklene i
+   * localStorage, det åpne prosjektet og det prøven byttet ut. Brukerens ekte
+   * prosjekter røres ikke – den lokale lista prøven ser, er bare prøvens egne.
+   */
+  async medFellesbase(gjor) {
+    const klon = v => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+    const lager = { rader: [], tegninger: new Map(), kall: [], klokke: 0 };
+    const OLA = { id: 'prove-ola', epost: 'ola@hm.no', passord: 'riktig-passord' };
+    const KARI = { id: 'prove-kari', epost: 'kari@hm.no', passord: 'karis-passord' };
+    const brukere = { [OLA.epost]: OLA, [KARI.epost]: KARI };
+    const base = this.lagFalskFellesbase(lager, brukere);
+    const kari = this.lagFalskFellesbase(lager, brukere);
+    kari.innlogget = { id: KARI.id, epost: KARI.epost };
+
+    const m = new Map();
+    const foerBuffer = { alle: Fellesbuffer.alle, hent: Fellesbuffer.hent, put: Fellesbuffer.put, slett: Fellesbuffer.slett };
+    Object.assign(Fellesbuffer, {
+      async alle() { return [...m.values()].map(klon); },
+      async hent(n) { return m.has(n) ? klon(m.get(n)) : null; },
+      async put(r) { m.set(r.nokkel, klon(r)); },
+      async slett(n) { m.delete(n); }
+    });
+    const nokler = [OLA, KARI].map(u => 'massekalk.fellesbase.opplastet.' + u.id);
+    const foerNokler = nokler.map(k => localStorage.getItem(k));
+    const felt = document.getElementById('prosjektnavn');
+    const foer = {
+      felles: Lager.felles, P: App.P ? JSON.stringify(App.P) : null,
+      aapnetSom: App._aapnetSom, lagretSom: App._lagretSom, felt: felt.value,
+      bekreft: App.bekreft, apne: App.apne, lastNed: Lager.lastNed, liste: Lager._liste
+    };
+    let apnet = false;
+    App.apne = function (...a) { apnet = true; return foer.apne.apply(this, a); };
+    const prefiks = '__prove_felles_' + Date.now() + '_';
+    // den lokale lista er bare prøvens egne prosjekter – brukerens lastes aldri opp
+    Lager._liste = async function () {
+      return (await foer.liste.call(Lager)).filter(p => String(p.navn).startsWith(prefiks));
+    };
+    const ctx = {
+      lager, base, kari, OLA, KARI, m, prefiks,
+      levende: navn => lager.rader.find(r => r.navn === navn && !r.slettet) || null,
+      lagreKall: () => lager.kall.filter(k => k.hva === 'lagre').length,
+      /** Et lite prøveprosjekt som det åpne prosjektet. */
+      settProsjekt: navn => {
+        App.P = App.nyttProsjekt();
+        App.P.navn = navn;
+        App.P.ip = [{ lat: 58.2958, lon: 7.2098, r: 0 }, { lat: 58.2971, lon: 7.2129, r: 30 }];
+        felt.value = navn;
+        App._aapnetSom = null;
+        App._lagretSom = '';
+      }
+    };
+    try {
+      await gjor(ctx);
+    } finally {
+      // resten av oppryddingen skal skje også når innloggingen mangler eller kaster
+      try { Innlogging.stopp(); } catch (e) { /* prøven har alt meldt fra */ }
+      document.getElementById('dialog').classList.add('skjult');
+      App._konfliktApen = null;
+      Lager.felles = foer.felles;
+      Object.assign(Fellesbuffer, foerBuffer);
+      nokler.forEach((k, i) => {
+        if (foerNokler[i] == null) localStorage.removeItem(k); else localStorage.setItem(k, foerNokler[i]);
+      });
+      App.bekreft = foer.bekreft;
+      App.apne = foer.apne;
+      Lager.lastNed = foer.lastNed;
+      Lager._liste = foer.liste;
+      for (const p of await foer.liste.call(Lager)) {
+        if (String(p.navn).startsWith(prefiks)) await Lager._slett(p.navn);
+      }
+      if (foer.P && JSON.stringify(App.P) !== foer.P) {
+        App.P = JSON.parse(foer.P);
+        App.byggLinje();
+        App.vprofil = new Vertikalprofil(App.P.vip);
+        if (apnet) {
+          App.visAnleggsvelger();
+          try { await App.oppdater(); } catch (e) { /* tegnes ved neste endring */ }
+        }
+      }
+      App._aapnetSom = foer.aapnetSom;
+      App._lagretSom = foer.lagretSom;
+      felt.value = foer.felt;
+      App.visLagretMerke();
+    }
+  },
+
+  async fellesInnlogging() {
+    await this.medFellesbase(async ({ base, OLA, m, lager, levende, settProsjekt, prefiks }) => {
+      localStorage.setItem('massekalk.fellesbase.opplastet.' + OLA.id, '1');
+      const side = () => document.getElementById('innlogging');
+
+      /* -- utlogget: siden kommer, feil passord står, riktig passord slipper inn -- */
+      let ferdig = false;
+      const start = Innlogging.start(App, base).then(() => { ferdig = true; });
+      await this.ventTil(() => side());
+      this.sjekk('utlogget viser innloggingssiden', !!side());
+      this.sjekk('  med e-post- og passordfelt',
+        !!side() && !!side().querySelector('input[type=email]') && !!side().querySelector('input[type=password]'));
+      const tekst = side() ? side().textContent : '';
+      this.sjekk('  med «Logg inn i HM Grunnlag» og hvor passordet kommer fra',
+        tekst.includes('Logg inn i HM Grunnlag') && tekst.includes('Passord og tilgang får du fra den som styrer adminbordet.'));
+      this.sjekk('  og uten registrering og «glemt passord»', !/registrer|glemt/i.test(tekst));
+      this.sjekk('  og den ligger over alt annet', !!side() && Number(getComputedStyle(side()).zIndex) > 4000);
+
+      this.fyllInnlogging(OLA.epost, 'feil');
+      await this.ventTil(() => side() && side().textContent.includes('Feil e-post eller passord'));
+      this.sjekk('feil passord gir melding og står',
+        !!side() && side().textContent.includes('Feil e-post eller passord') && !ferdig && Lager.felles === null);
+
+      this.fyllInnlogging(OLA.epost, OLA.passord);
+      await this.ventTil(() => ferdig);
+      this.sjekk('riktig passord lukker siden og setter Lager.felles', ferdig && !side() && !!Lager.felles);
+      await start;
+
+      const knapp = () => document.getElementById('knappBruker');
+      this.sjekk('brukerknappen viser e-posten', !!knapp() && knapp().textContent.trim() === OLA.epost,
+        knapp() ? knapp().textContent : 'ingen knapp');
+      this.sjekk('  og står etter PDF-knappen',
+        !!knapp() && knapp().previousElementSibling === document.getElementById('knappPdf'));
+
+      /* -- logg ut spør når noe ikke er sendt -- */
+      base.nede = true;
+      await Lager.felles.lagre(prefiks + 'usendt', { navn: prefiks + 'usendt', anlegg: [] });
+      base.nede = false;
+      knapp().click();
+      const panel = () => document.getElementById('brukerpanel');
+      await this.ventTil(() => panel() && !panel().classList.contains('skjult'));
+      this.sjekk('brukerpanelet sier hvem som er innlogget',
+        !!panel() && panel().textContent.includes('Innlogget som ' + OLA.epost));
+      this.sjekk('  og hvor mye som ikke er sendt', !!panel() && /1 .*ikke sendt/i.test(panel().textContent),
+        panel() ? panel().textContent : '');
+      this.knappMedTekst(panel(), 'Logg ut').click();
+      await this.ventTil(() => /ikke sendt/i.test(this.dialogTekst()));
+      this.sjekk('logg ut spør når noe ikke er sendt', /ikke sendt/i.test(this.dialogTekst()), this.dialogTekst());
+      document.getElementById('bekreftNei').click();
+      await this.vent(50);
+      this.sjekk('  og et nei lar deg være innlogget', !!Lager.felles && !!base.innlogget && !side());
+
+      /* -- fjernet tilgang midt i økta: tilbyr nedlasting og fjerner kopiene -- */
+      const nedlastet = [];
+      Lager.lastNed = (navn, innhold) => nedlastet.push({ navn, innhold });
+      const navn = prefiks + 'tilgang';
+      settProsjekt(navn);
+      App._aapnetSom = navn;              // navnet er prosjektets: rett til lagringen
+      base.tilgang = false;
+      const lagring = App.lagre();
+      await this.ventTil(() => this.dialogTekst().includes('ikke lenger tilgang'));
+      this.sjekk('tilgang fjernet midt i økta: beskjed om usendte endringer',
+        this.dialogTekst().includes('Du har ikke lenger tilgang til HM Grunnlag. Du har endringer som ikke er sendt – last dem ned som fil først.'),
+        this.dialogTekst());
+      const lastNed = this.knappMedTekst(document.getElementById('dialoginnhold'), 'Last ned fila');
+      if (lastNed) lastNed.click();
+      await this.ventTil(() => side() && side().textContent.includes('Du har ikke tilgang'));
+      await lagring;
+      this.sjekk('fjernet tilgang tilbyr nedlasting og fjerner kopiene',
+        nedlastet.length === 1 && [...m.values()].filter(r => r.bruker === OLA.id).length === 0,
+        nedlastet.length + ' nedlastinger, ' + m.size + ' rader igjen');
+      const fil = nedlastet.length ? JSON.parse([].concat(nedlastet[0].innhold).join('')) : null;
+      this.sjekk('  fila er en samlefil med de usendte prosjektene',
+        !!fil && fil.massekalk === 1 && Array.isArray(fil.prosjekter)
+        && fil.prosjekter.some(p => p.navn === navn) && fil.prosjekter.some(p => p.navn === prefiks + 'usendt'),
+        fil ? fil.prosjekter.map(p => p.navn).join(', ') : 'ingen fil');
+      this.sjekk('  og innloggingssiden sier hvorfor',
+        !!side() && side().textContent.includes('Du har ikke tilgang til HM Grunnlag. Kontakt den som styrer adminbordet.'));
+      this.sjekk('  og brukeren er logget ut', !base.innlogget && Lager.felles === null);
+      Innlogging.stopp();
+
+      /* -- uten tilgang fra start: tydelig beskjed, ingen prosjekter -- */
+      lager.rader.push({ navn: prefiks + 'hemmelig', data: { navn: 'x', anlegg: [] }, versjon: 1,
+        endret: new Date().toISOString(), endret_av: 'kari@hm.no', slettet: null });
+      base.tilgang = false;
+      Innlogging.start(App, base);
+      await this.ventTil(() => side());
+      this.fyllInnlogging(OLA.epost, OLA.passord);
+      await this.ventTil(() => side() && side().textContent.includes('Du har ikke tilgang'));
+      this.sjekk('uten tilgang: tydelig beskjed, ingen prosjekter',
+        !!side() && side().textContent.includes('Du har ikke tilgang til HM Grunnlag. Kontakt den som styrer adminbordet.')
+        && Lager.felles === null && !base.innlogget);
+      Innlogging.stopp();
+
+      /* -- et tilgangskall som feiler er ikke et nei -- */
+      base.tilgang = 'feil';
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      base.sist = base.innlogget;
+      await Innlogging.start(App, base);
+      this.sjekk('et tilgangskall som feiler er ikke et nei',
+        !side() && !!Lager.felles && !!base.innlogget, side() ? side().textContent : '');
+      this.sjekk('  og det sies at det prøves igjen',
+        String(App._sisteStatus).includes('Fikk ikke sjekket tilgangen – prøver igjen'), App._sisteStatus);
+      Innlogging.stopp();
+      Lager.felles = null;
+
+      /* -- uten nett og sist bruker kjent: åpner lokalt -- */
+      base.tilgang = true;
+      base.innlogget = null;
+      base.sist = { id: OLA.id, epost: OLA.epost };
+      base.nede = true;
+      await Innlogging.start(App, base);
+      this.sjekk('uten nett og sist bruker kjent åpner lokalt', !side() && !!Lager.felles);
+      this.sjekk('  og brukerknappen sier «Uten nett – jobber lokalt»',
+        !!knapp() && knapp().textContent.trim() === 'Uten nett – jobber lokalt', knapp() ? knapp().textContent : 'ingen knapp');
+      // det som lagres i felten, sendes når nettet og økta er tilbake
+      const nFelt = prefiks + 'felten';
+      await Lager.felles.lagre(nFelt, { navn: nFelt, anlegg: [] });
+      base.nede = false;
+      base.innlogget = { id: OLA.id, epost: OLA.epost };   // økta lå i nettleseren
+      window.dispatchEvent(new Event('online'));
+      await this.ventTil(() => levende(nFelt) && knapp() && knapp().textContent.trim() === OLA.epost);
+      this.sjekk('  og når nettet er tilbake, sendes det og knappen viser e-posten',
+        !!levende(nFelt) && !!knapp() && knapp().textContent.trim() === OLA.epost && Innlogging.tilstand === 'innlogget',
+        (knapp() ? knapp().textContent : 'ingen knapp') + ' / ' + Innlogging.tilstand);
+      Innlogging.stopp();
+      Lager.felles = null;
+      base.nede = false;
+
+      /* -- utløpt økt: innloggingen kommer, prosjektet blir stående og sendes etterpå -- */
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+      const n2 = prefiks + 'utlopt';
+      settProsjekt(n2);
+      App._aapnetSom = n2;
+      const foerP = JSON.stringify(App.P);
+      base.utlopt = true;
+      await App.lagre();
+      await this.ventTil(() => side());
+      this.sjekk('utløpt økt viser innloggingen og beholder prosjektet',
+        !!side() && App.P.navn === n2 && JSON.stringify(App.P) === foerP);
+      this.fyllInnlogging(OLA.epost, OLA.passord);
+      await this.ventTil(() => !side() && levende(n2));
+      this.sjekk('  og prosjektet sendes når man er inne igjen', !side() && !!levende(n2));
+    });
+  },
+
+  async fellesKonflikt() {
+    await this.medFellesbase(async ({ base, kari, OLA, lagreKall, levende, settProsjekt, prefiks }) => {
+      localStorage.setItem('massekalk.fellesbase.opplastet.' + OLA.id, '1');
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+      const spurt = [];
+      App.bekreft = tekst => { spurt.push(tekst); return Promise.resolve(false); };
+      const nokkel = d => Fellessynk.innholdsnokkel(d);
+
+      /** Ola lagrer, Kari lagrer over, Ola lagrer igjen: konflikt. Gir løftet til Olas lagring. */
+      const lagKonflikt = async (navn, slett) => {
+        settProsjekt(navn);
+        await App.lagre();
+        const v = levende(navn).versjon;
+        if (slett) await kari.slett(navn, v);
+        else {
+          const hennes = Object.assign(JSON.parse(JSON.stringify(App.P)), { _prove: 'kari' });
+          await kari.lagre(navn, hennes, v, await nokkel(hennes));
+        }
+        App.P._prove = 'ola';
+        return App.lagre();
+      };
+
+      /* -- endret av en annen: Hent deres versjon -- */
+      const n1 = prefiks + 'vegen';
+      const kallFoer = lagreKall();
+      const l1 = lagKonflikt(n1);
+      await this.ventTil(() => this.dialogTekst().includes('lagret'));
+      this.sjekk('lagre ved konflikt viser dialogen',
+        this.dialogTekst().includes(`kari@hm.no lagret «${n1}» kl. `) && this.dialogTekst().includes('etter at du åpnet det.'),
+        this.dialogTekst());
+      this.sjekk('  med Hent deres versjon og Lagre min som kopi',
+        !!this.knappMedTekst(document.getElementById('dialoginnhold'), 'Hent deres versjon')
+        && !!this.knappMedTekst(document.getElementById('dialoginnhold'), 'Lagre min som kopi'));
+
+      // autolagringen står mens valget ikke er tatt
+      const kallMedDialog = lagreKall();
+      App.P._prove = 'ola igjen';
+      App.autolagringPause--;
+      try { await App.autolagre(); await App.autolagre(); } finally { App.autolagringPause++; }
+      this.sjekk('autolagre stopper mens konflikten er åpen',
+        lagreKall() === kallMedDialog && kallMedDialog - kallFoer === 3,
+        `${kallMedDialog - kallFoer} kall før dialogen, ${lagreKall() - kallMedDialog} mens den sto`);
+      App.P._prove = 'ola';
+
+      /* Pausen løftes: med den på spør `apne` aldri, og prøven under ville
+         vært grønn uansett. Det ulagrede ligger i kopien – da skal det ikke spørres. */
+      App.autolagringPause--;
+      try {
+        this.knappMedTekst(document.getElementById('dialoginnhold'), 'Hent deres versjon').click();
+        await l1;
+      } finally {
+        App.autolagringPause++;
+        clearTimeout(App._autolagring);
+      }
+      const kopi = levende(n1 + ' (din kopi)');
+      this.sjekk('Hent deres versjon gir Karis data og min som (din kopi)',
+        App.P._prove === 'kari' && App.P.navn === n1 && !!kopi && kopi.data._prove === 'ola',
+        `åpent: ${App.P._prove}, kopi: ${kopi ? kopi.data._prove : 'ingen'}`);
+      this.sjekk('  åpnet uten ulagret-spørsmålet', spurt.length === 0 && App._aapnetSom === n1, spurt.join(' | '));
+      this.sjekk('  og ingenting står igjen usendt', (await Lager.felles.ikkeSendt()) === 0);
+
+      /* -- Lagre min som kopi -- */
+      const n2 = prefiks + 'tomta';
+      const l2 = lagKonflikt(n2);
+      await this.ventTil(() => this.dialogTekst().includes('lagret'));
+      this.knappMedTekst(document.getElementById('dialoginnhold'), 'Lagre min som kopi').click();
+      await l2;
+      this.sjekk('Lagre min som kopi gir (2) og P.navn følger',
+        App.P.navn === n2 + ' (2)' && App._aapnetSom === n2 + ' (2)'
+        && document.getElementById('prosjektnavn').value === n2 + ' (2)'
+        && !!levende(n2 + ' (2)') && levende(n2 + ' (2)').data._prove === 'ola'
+        && levende(n2).data._prove === 'kari',
+        App.P.navn);
+      this.sjekk('  og originalen står ikke igjen som usendt konflikt', (await Lager.felles.ikkeSendt()) === 0);
+
+      /* -- lukket dialog: ikke lagret, og det sies -- */
+      const n3 = prefiks + 'lukket';
+      const l3 = lagKonflikt(n3);
+      await this.ventTil(() => this.dialogTekst().includes('lagret'));
+      document.getElementById('dialogLukk').click();
+      await l3;
+      this.sjekk('lukket konfliktdialog lagrer ingenting og sier fra',
+        String(App._sisteStatus).includes(`Ikke lagret – «${n3}» er endret av en annen. Trykk Lagre for å velge.`)
+        && levende(n3).data._prove === 'kari' && App._konfliktApen === null, App._sisteStatus);
+      await Lager.felles.hentFraBasen(n3);   // konflikten ryddes, så merket under måler bare det som skjer der
+
+      /* -- slettet av en annen: Gjenopprett med mine endringer -- */
+      const n4 = prefiks + 'slettet';
+      const l4 = lagKonflikt(n4, true);
+      await this.ventTil(() => this.dialogTekst().includes('slettet'));
+      this.sjekk('slettet av en annen gir egen tekst',
+        this.dialogTekst().includes(`kari@hm.no slettet «${n4}» kl. `), this.dialogTekst());
+      const gjenopprett = this.knappMedTekst(document.getElementById('dialoginnhold'), 'Gjenopprett med mine endringer');
+      if (gjenopprett) gjenopprett.click(); else document.getElementById('dialogLukk').click();
+      await l4;
+      this.sjekk('slettet av en annen: Gjenopprett med mine endringer',
+        !!gjenopprett && !!levende(n4) && levende(n4).data._prove === 'ola' && App.P.navn === n4);
+
+      /* -- uten nett: ikke-sendt-merket, og synk når nettet er tilbake -- */
+      const n5 = prefiks + 'feltet';
+      settProsjekt(n5);
+      base.nede = true;
+      await App.lagre();
+      this.sjekk('uten nett: lagret på maskinen og sagt fra',
+        String(App._sisteStatus).includes(`Lagret «${n5}» på maskinen – sendes til fellesbasen når nettet er tilbake`), App._sisteStatus);
+      const lagreknapp = document.getElementById('knappLagre');
+      await this.ventTil(() => lagreknapp.classList.contains('ikke-sendt'));
+      this.sjekk('uten nett: Lagre-knappen får ikke-sendt-merket',
+        lagreknapp.classList.contains('ikke-sendt')
+        && lagreknapp.title === 'Lagret på maskinen – ikke sendt til fellesbasen ennå', lagreknapp.title);
+      base.nede = false;
+      window.dispatchEvent(new Event('online'));
+      await this.ventTil(() => !lagreknapp.classList.contains('ikke-sendt') && levende(n5));
+      this.sjekk('synk etter online fjerner det', !lagreknapp.classList.contains('ikke-sendt') && !!levende(n5));
+
+      /* -- prosjektlista: hvem som lagret sist, og «Ikke sendt» for det som ikke er sendt -- */
+      const n6 = prefiks + 'usendt';
+      base.nede = true;
+      await Lager.felles.lagre(n6, { navn: n6, anlegg: [] });
+      base.nede = false;
+      await App.apneDialog();
+      const rad = navn => {
+        const el = document.querySelector(`#dialoginnhold [data-navn="${CSS.escape(navn)}"]`);
+        return el ? el.textContent : '';
+      };
+      this.sjekk('prosjektlista viser «sist lagret av»', rad(n1).includes('· kari@hm.no'), rad(n1));
+      this.sjekk('  og «Ikke sendt» i stedet for hvem, på det som ikke er sendt',
+        rad(n6).includes('Ikke sendt') && !rad(n6).includes(OLA.id), rad(n6));
+      this.sjekk('  og notisen sier at prosjektene er felles',
+        this.dialogTekst().includes('Prosjektene ligger i fellesbasen. Alle med tilgang ser dem.'));
+      document.getElementById('dialog').classList.add('skjult');
+    });
+  },
+
+  async fellesOpplasting() {
+    await this.medFellesbase(async ({ base, lager, OLA, prefiks, levende, lagreKall }) => {
+      const a = { navn: prefiks + 'a', anlegg: [{ type: 'veg', ip: [] }], _prove: 'a' };
+      const b = { navn: prefiks + 'b', anlegg: [{ type: 'veg', ip: [] }], _prove: 'b' };
+      await Lager._lagre(a.navn, a);
+      await Lager._lagre(b.navn, b);
+      // b finnes alt i basen, med det samme innholdet, under et annet navn
+      lager.rader.push({ navn: prefiks + 'b fra kari', data: JSON.parse(JSON.stringify(b)), versjon: 1,
+        innholdsnokkel: await Fellessynk.innholdsnokkel(b), endret: new Date().toISOString(),
+        endret_av: 'kari@hm.no', slettet: null });
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+      this.sjekk('første innlogging laster opp de lokale prosjektene',
+        !!levende(a.navn) && !levende(b.navn)
+        && String(Innlogging.oppsummering).includes('1 lastet opp, 1 fantes fra før'),
+        Innlogging.oppsummering);
+      this.sjekk('  og det huskes for brukeren på maskinen',
+        localStorage.getItem('massekalk.fellesbase.opplastet.' + OLA.id) != null);
+      this.sjekk('de lokale prosjektene blir liggende',
+        !!(await Lager._hent(a.navn)) && !!(await Lager._hent(b.navn)));
+
+      Innlogging.stopp();
+      Lager.felles = null;
+      const foer = lagreKall();
+      await Innlogging.start(App, base);
+      this.sjekk('andre innlogging laster ikke opp på nytt', lagreKall() === foer, (lagreKall() - foer) + ' nye kall');
+
+      let saadd = 0;
+      const ekte = Lager._lagre;
+      Lager._lagre = function (...x) { saadd++; return ekte.apply(this, x); };
+      try { await Lager.saFrø(); } finally { Lager._lagre = ekte; }
+      this.sjekk('demoen sås ikke i felles modus', saadd === 0 && !levende('Ydestad demo'));
+
+      // R1: importen teller mot basens navn
+      const fil = new File([JSON.stringify({ navn: a.navn, anlegg: [{ type: 'veg', ip: [] }], _prove: 'import' })],
+        'p.json', { type: 'application/json' });
+      const lagt = await Lager.importer(fil);
+      this.sjekk('import i felles modus gir (2) mot basens navn',
+        lagt.length === 1 && lagt[0] === a.navn + ' (2)' && !!levende(a.navn + ' (2)')
+        && levende(a.navn + ' (2)').data._prove === 'import', lagt.join(', '));
+    });
   },
 
   /* ---------------- 2. lagring ---------------- */
