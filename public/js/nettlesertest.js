@@ -199,7 +199,7 @@ const Nettlesertest = {
       'pdfavlesning', 'pdfLerret', 'rapport', 'paneler', 'flereAnlegg', 'tverrsnittEnsidig',
       'snuplassBlirSynlig', 'stikkrenner', 'naboOverlapping', 'anleggsrekkefolge', 'anleggsmerking', 'prosjektmasserOgRekkefolge', 'vegMellomToTomter',
       'automatiskeNaboer', 'skisseSkraaninger', 'arealdekkePaaModellen',
-      'grensesnittbredder', 'panelhoder', 'utseende', 'steg',
+      'grensesnittbredder', 'panelhoder', 'utseende', 'steg', 'mobilbilde',
       'tomt', 'tomteksport', 'tomterydding', 'tomtsnittOverbygning',
       'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag', 'tegningLager', 'tegningPdf', 'tegningA', 'tegningB', 'tegningC',
       'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn', 'rorPunktEksport', 'rorLeggInn',
@@ -5052,6 +5052,116 @@ const Nettlesertest = {
     }
   },
 
+  /* NETTBRETT OG MOBIL. Skjermbildet styres av `html[data-skjerm]`, som
+     StegUI setter fra vindusbredden – på samme måte som `data-peker` – så det
+     kan tvinges fram her uten å endre vinduet. På en telefon skal kartet ha
+     flaten, én ting vises om gangen, og ingenting skal stikke ut til siden. */
+  async mobilbilde() {
+    const foer = JSON.stringify(App.P);
+    const synlig = e => !!e && (e.checkVisibility ? e.checkVisibility() : e.offsetParent !== null);
+    const id = x => document.getElementById(x);
+    const rute = document.querySelector('.rute');
+    const flater = { kart: '.kartpanel', profil: '.profilpanel, .tomtpanel, .rorpanel, .tinpanel', tverr: '.tverrpanel', side: '.sidepanel' };
+    const viste = () => Object.keys(flater).filter(n => [...document.querySelectorAll(flater[n])].some(synlig));
+    const pekerFoer = document.documentElement.getAttribute('data-peker');
+    try {
+      App.P = App.nyttProsjekt();
+      const v = App.nyttAnlegg('veg', 'Prøveveg', App.P.anlegg[0].id);
+      App.P.anlegg[0] = v; App.P.aktivt = v.id; delete App.P.ubestemt;
+      const r = App.nyttAnlegg('ror', 'Prøverør');
+      App.P.anlegg.push(r);
+      App.visAnleggsvelger(); App.visAnleggsvalg();
+      for (const skjerm of ['nettbrett', 'mobil']) {
+        StegUI.tvingSkjerm(skjerm);
+        App.byttAnlegg(v.id);
+        StegUI.mobilVis('kart');
+        await this.vent(120);
+        this.sjekk(skjerm + ': skjermen er satt', document.documentElement.dataset.skjerm === skjerm);
+        const kh = document.querySelector('.kartflate').getBoundingClientRect().height;
+        this.sjekk(skjerm + ': kartet fyller flaten', kh >= 0.6 * innerHeight - 160, Math.round(kh) + ' av ' + innerHeight + ' px');
+        this.sjekk(skjerm + ': én flate om gangen', JSON.stringify(viste()) === '["kart"]', viste().join(','));
+        this.sjekk(skjerm + ': mobilbaren vises', synlig(id('mobilbar')));
+        const knapper = [...id('mobilbar').querySelectorAll('button')].filter(synlig).map(b => b.dataset.vis);
+        this.sjekk(skjerm + ': vegen har Kart, Profil, Tverr og Tall', JSON.stringify(knapper) === '["kart","profil","tverr","side"]', knapper.join(','));
+        for (const n of ['profil', 'tverr', 'side']) {
+          id('mobilbar').querySelector(`[data-vis="${n}"]`).click();
+          await this.vent(60);
+          this.sjekk(`${skjerm}: ${n} vises alene`, JSON.stringify(viste()) === JSON.stringify([n]), viste().join(','));
+        }
+        StegUI.mobilVis('kart');
+        App.byttAnlegg(r.id);
+        await this.vent(80);
+        const rk = [...id('mobilbar').querySelectorAll('button')].filter(synlig).map(b => b.dataset.vis);
+        this.sjekk(skjerm + ': rørene har ikke Tverr', JSON.stringify(rk) === '["kart","profil","side"]', rk.join(','));
+        StegUI.tilSteg('groft');
+        await this.vent(60);
+        this.sjekk(skjerm + ': Grøft viser rørprofilen', JSON.stringify(viste()) === '["profil"]', viste().join(','));
+        StegUI.mobilVis('kart');
+        StegUI.tilSteg('rett');
+        await this.vent(60);
+        this.sjekk(skjerm + ': ingenting stikker ut til siden', document.documentElement.scrollWidth <= innerWidth + 1,
+          document.documentElement.scrollWidth + ' > ' + innerWidth);
+        this.sjekk(skjerm + ': stegets knapper er framme', synlig(id('verktoyRorBryt')));
+        this.sjekk(skjerm + ': statuslinja står', synlig(id('statuslinje')));
+
+        // 44 px for alt som synes, i hvert rørsteg
+        document.documentElement.setAttribute('data-peker', 'grov');
+        const smaa = [];
+        for (const s of StegUI.STEG.ror) {
+          StegUI.tilSteg(s.id);
+          StegUI.mobilVis('kart');
+          await this.vent(40);
+          for (const e of document.querySelectorAll('.topp button, .topp input, .stegpanel button, .alltidverktoy button, #mobilbar button')) {
+            if (!synlig(e)) continue;
+            const b = e.getBoundingClientRect();
+            if (b.width < 2 || b.height < 2) continue;
+            if (b.height < 43.5 || b.width < 43.5) smaa.push(s.id + ':' + (e.id || e.className) + ' ' + Math.round(b.width) + '×' + Math.round(b.height));
+          }
+        }
+        document.documentElement.setAttribute('data-peker', pekerFoer || 'fin');
+        this.sjekk(skjerm + ': 44 px for alt som synes', smaa.length === 0, smaa.slice(0, 5).join(', ') || 'alle er store nok');
+      }
+
+      // bare telefonen
+      StegUI.tvingSkjerm('mobil');
+      await this.vent(60);
+      const topp = document.querySelector('.topp');
+      const linje = id('steglinje');
+      const uten = topp.getBoundingClientRect().height - (synlig(linje) ? linje.getBoundingClientRect().height : 0);
+      this.sjekk('mobil: toppen er én rad pluss stegene', uten <= 64, Math.round(uten) + ' px');
+      this.sjekk('mobil: Lagre ligger i menyen', id('toppmeny').contains(id('knappLagre')));
+      this.sjekk('mobil: bare aktivt steg har navn',
+        [...linje.querySelectorAll('.stegknapp')].filter(k => synlig(k.querySelector('.stegnavn'))).length === 1);
+      this.sjekk('mobil: stegpanelet ligger over kartet, nede',
+        getComputedStyle(document.querySelector('.stegpanel')).position === 'absolute');
+      id('verktoyStikkSkriv').click();
+      await this.vent(120);
+      const lukk = id('dialogLukk');
+      document.documentElement.setAttribute('data-peker', 'grov');
+      await this.vent(40);
+      const lr = lukk.getBoundingClientRect();
+      const over = document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2);
+      this.sjekk('mobil: en dialog ligger over alt og kan lukkes', synlig(lukk) && lr.height >= 43.5 && lukk.contains(over),
+        Math.round(lr.width) + '×' + Math.round(lr.height));
+      document.documentElement.setAttribute('data-peker', pekerFoer || 'fin');
+      lukk.click();
+      await this.vent(60);
+
+      StegUI.tvingSkjerm('pc');
+      await this.vent(60);
+      this.sjekk('pc: Lagre er tilbake i toppen', !id('toppmeny').contains(id('knappLagre')) && synlig(id('knappLagre')));
+      this.sjekk('pc: mobilbaren er borte', !synlig(id('mobilbar')));
+      this.sjekk('pc: kart og profiler står sammen igjen', viste().includes('kart') && viste().includes('profil'), viste().join(','));
+    } finally {
+      document.documentElement.setAttribute('data-peker', pekerFoer || 'fin');
+      if (typeof StegUI !== 'undefined' && StegUI.tvingSkjerm) StegUI.tvingSkjerm(null);
+      if (rute) rute.dataset.mobilvis = 'kart';
+      const d = document.getElementById('dialog');
+      if (d && !d.classList.contains('skjult')) document.getElementById('dialogLukk').click();
+      await this._rorTilbake(foer);
+    }
+  },
+
   async panelhoder() {
     /* KARTET SKAL IKKE HA HODE I DET HELE TATT.
        Et panelhode er en 40 px stripe over hele bredden som ikke viser noe.
@@ -6873,13 +6983,29 @@ const Nettlesertest = {
             if (t && t.k >= 0) alle.push({ x, y, k: t.k });
           }
         }
-        const treff = alle.length ? alle[(alle.length / 2) | 0] : null;
+        /* IKKE PÅ EN RADGRENSE. Et syntetisk klikk får `clientX/Y` rundet til
+           hele piksler, mens lerretet nå står på en brøkdel av en piksel
+           (2 px kanter × 1,25 skalering). Lå midten av treffene rett på grensa
+           mellom to rader, traff klikket naboraden. Velg det nærmeste treffet
+           fra midten der alle naboene en piksel unna er samme rad. */
+        const rad = (x, y) => { const t = Veg3d._slaOpp({ x, y }, o); return t && t.k >= 0 ? (t.k / gg.nb) | 0 : -1; };
+        const stoedig = p => [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].every(([dx, dy]) => rad(p.x + dx, p.y + dy) === rad(p.x, p.y));
+        const midt = (alle.length / 2) | 0;
+        let treff = null;
+        for (let d = 0; d < alle.length && !treff; d++) {
+          for (const i of [midt + d, midt - d]) if (!treff && alle[i] && stoedig(alle[i])) treff = alle[i];
+        }
         this.sjekk('det finnes noe å klikke på i modellen', !!treff);
         if (treff) {
           mus('mousedown', treff.x, treff.y); opp(treff.x, treff.y);
           await this.vent(160);
           const j = (treff.k / gg.nb) | 0;
-          this.naer('klikk i modellen flytter snittet dit', App.tverrStasjon, gg.s[j], 0.01);
+          /* SNITTET STÅR PÅ ET PROFIL. `settTverrStasjon` runder til nærmeste
+             profil, og gitteret har rader mellom profilene. Prøven ventet raden
+             selv, og traff bare så lenge midten av treffene tilfeldigvis var en
+             profilrad – med et lerret av en annen størrelse ble 195 til 190. */
+          const ventet = App.resultat.profiler.reduce((b, p) => (Math.abs(p.s - gg.s[j]) < Math.abs(b.s - gg.s[j]) ? p : b)).s;
+          this.naer('klikk i modellen flytter snittet dit', App.tverrStasjon, ventet, 0.01);
         }
 
         /* PILTASTEN SKAL GÅ ETT HAKK, IKKE TO.
@@ -12158,7 +12284,12 @@ ${rader.join('\n')}
       const ll = (x, y) => { const g = Geo.fraUtm(o.x + x, o.y + y, 32); return L.latLng(g.lat, g.lon); };
       const r = () => App.P.ror;
       this.sjekk('knappen «Endre rør» vises', !document.getElementById('verktoyRorEndre').classList.contains('skjult'));
-      Kart.kart.setView(ll(55, 0), 19);
+      /* UTEN ANIMASJON. Et `setView` til en annen zoom animeres når målet er
+         innenfor kartet, og mens det står på, ignorerer Leaflet neste
+         `setView`. Da sto kartet på zoom 16 da «forleng»-klikket kom, 14 px
+         var 18 m, og klikket 15 m bak enden ble tatt som et klikk på streken.
+         Om det animeres, avhenger av hvor bredt kartet er. */
+      Kart.kart.setView(ll(55, 0), 19, { animate: false });
       Kart.settModus('rorEndre');
       let dra = 0;
       Kart.lag.ror.eachLayer(l => { if (l.options && l.options.draggable) dra++; });
@@ -12181,7 +12312,7 @@ ${rader.join('\n')}
         JSON.stringify(maalt));
       this.sjekk('  og flyttingen er en retting', !!r().retting.flytt[maalt.id]);
       // forlenge: utenfor røret, nær enden ved 560
-      Kart.kart.setView(ll(570, 0), 19);
+      Kart.kart.setView(ll(570, 0), 19, { animate: false });
       RorUI.kartklikk('rorEndre', ll(575, 3));
       await this.vent(600);
       const fo = r().retting.nye[1];
