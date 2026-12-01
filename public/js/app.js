@@ -3125,6 +3125,8 @@ const App = {
     this.linje = null;
     this._terrengnokkel = '';
     this.tverrStasjon = 0;
+    // stegene hører til prosjektet som var oppe – se StegUI.nullstill
+    if (typeof StegUI !== 'undefined') StegUI.nullstill();
     this.flyttingsliste = [];
     this._ipForFlytting = null;
     this.skogdekke = null;
@@ -6537,6 +6539,9 @@ const App = {
     const aktiv = document.querySelector('.fane.aktiv');
     if (aktiv && aktiv.classList.contains('skjult')) this.visFane(ror ? 'ror' : 'masser');
     if (tomt) { this.tomthoydeTilSkjema(); this.tomtemalTilSkjema(); }
+    /* Snarveiene i stegpanelet peker på fanene – nå som fanene for typen er
+       vist, tegnes stegpanelet på nytt. Kallet i visAnleggsvelger kom før. */
+    if (typeof StegUI !== 'undefined') StegUI.oppdater(this);
   },
 
   /** Bytter fane i sidepanelet. */

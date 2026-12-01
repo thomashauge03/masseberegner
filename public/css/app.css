@@ -1805,6 +1805,13 @@ html[data-skjerm="mobil"] .alltidverktoy {
   flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
 }
 html[data-skjerm="mobil"] .alltidverktoy .verktoyknapp { flex: none; }
+/* LAGENE PÅ EN TELEFON, NEDENFRA: raden med verktøy (under søket og
+   lagvalget, som åpner seg nedover over den), bunnskuffen, så lagvalget og
+   tegningspanelet, så menyene. Raden lå oppå lagvalget, og skuffen oppå
+   menyene – et trykk på nederste rad i en meny traff skuffen. */
+html[data-skjerm="mobil"] .alltidverktoy { z-index: 450; }
+html[data-skjerm="mobil"] .kartlag { z-index: 1100; }
+html[data-skjerm="mobil"] .menypanel { z-index: 1200; }
 /* Dialogene får hele skjermen på en telefon. */
 html[data-skjerm="mobil"] .dialog { align-items: stretch; }
 html[data-skjerm="mobil"] .dialogboks { width: 100%; max-height: none; }

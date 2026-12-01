@@ -150,6 +150,15 @@ const StegUI = {
   _app: null,
 
   /** Har anlegget noe i seg – en linje, en tomt, rør eller punkter? Da starter man på steg nr. 2. */
+  /* ET NYTT ELLER ÅPNET PROSJEKT GLEMMER STEGENE. Det første anlegget i hvert
+     nytt prosjekt får samme id, så uten dette åpnet en ny, tom veg på steget
+     det forrige prosjektet sto på. Kalles fra App.tomPaneler() – Ny og Åpne –
+     og ikke når Angre bytter ut prosjektet: da skal man bli stående. */
+  nullstill() {
+    this._aktivt = {};
+    this._besokt = {};
+  },
+
   _harInnhold(a) {
     if (!a) return false;
     return (a.ip && a.ip.length > 0)
@@ -327,6 +336,9 @@ const StegUI = {
     const steg = this.gyldig(this._type, id);
     const aId = this._anleggId(app);
     if (typeof Kart !== 'undefined' && Kart.modus !== 'rediger') Kart.settModus('rediger');
+    /* Utsnitt til stikning har sin egen tilstand – dra-i-kartet av og et
+       rektangel som ventes på – og slås av med sin egen avbryt, som Esc gjør. */
+    if (typeof StikkutsnittUI !== 'undefined' && StikkutsnittUI._aktiv) StikkutsnittUI.avbryt();
     this._aktivt[aId] = steg;
     (this._besokt[aId] || (this._besokt[aId] = new Set())).add(steg);
     const s = this.STEG[this._type].find(x => x.id === steg);

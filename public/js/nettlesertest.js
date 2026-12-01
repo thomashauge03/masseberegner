@@ -4906,6 +4906,20 @@ const Nettlesertest = {
       await this.vent(40);
       this.sjekk('og man kommer tilbake', StegUI.aktivt() === 'linje');
 
+      /* ET NYTT PROSJEKT STARTER PÅ NYTT. Det første anlegget i hvert nytt
+         prosjekt får samme id, og steget ble husket per id – så en ny, tom veg
+         åpnet på Rapport, med haker fra prosjektet før. */
+      StegUI.tilSteg('rapport');
+      const sammeId = App.anlegg().id;
+      App.P = App.nyttProsjekt();
+      App.tomPaneler();
+      const ny2 = App.nyttAnlegg('veg', 'Ny veg', sammeId);
+      App.P.anlegg[0] = ny2; App.P.aktivt = ny2.id; delete App.P.ubestemt;
+      App.visAnleggsvelger(); App.visAnleggsvalg();
+      await this.vent(40);
+      this.sjekk('et nytt prosjekt starter i første steg', StegUI.aktivt() === 'linje', StegUI.aktivt());
+      this.sjekk('    uten haker fra prosjektet før', !knapper().some(k => k.classList.contains('besokt')));
+
       /* HVERT STEG MÅ HA NOE Å TRYKKE PÅ. Et steg som bare viser «alltid»-
          raden, er et steg man ikke skjønner hva er til. */
       const tomme = [], trange = [];
@@ -4947,6 +4961,12 @@ const Nettlesertest = {
       App.byttAnlegg(r.id);
       await this.vent(80);
       this.sjekk('rør fra fil har fire steg', JSON.stringify(stegIder()) === '["hent","rett","groft","rapport"]', stegIder().join(','));
+      /* SNARVEIENE BYGGES ETTER FANENE. Et anleggsbytte tegnet stegpanelet
+         før fanene for den nye typen var vist, og snarveien til en fane som
+         ennå var skjult, ble borte. Prøven ser på panelet slik anleggsbyttet
+         lot det stå – uten et tilSteg etterpå, som ville tegnet det på nytt. */
+      this.sjekk('Hent har snarvei til Koder rett etter anleggsbyttet',
+        !!id('stegsnarveier').querySelector('[data-fane="rorkoder"]'), id('stegsnarveier').textContent);
       this.sjekk('bytte anlegg gir gyldig steg', StegUI.STEG.ror.some(s => s.id === StegUI.aktivt()), StegUI.aktivt());
       StegUI.tilSteg('hent');
       await this.vent(30);
@@ -4962,6 +4982,18 @@ const Nettlesertest = {
       this.sjekk('✂ Bryt er borte i Grøft', !synlig(id('verktoyRorBryt')));
       this.sjekk('stegbytte slår av verktøyet', modusFoer !== 'rediger' && Kart.modus === 'rediger', modusFoer + ' → ' + Kart.modus);
       this.sjekk('Grøft på strekning vises i Grøft', synlig(id('verktoyGroftStrekning')));
+      /* UTSNITT TIL STIKNING HAR SIN EGEN TILSTAND. Det slår av dra-i-kartet
+         og venter på et rektangel; et stegbytte satte bare `Kart.modus`, så
+         verktøyet sto på med knappen skjult, og kartet lot seg ikke flytte. */
+      StegUI.tilSteg('rapport');
+      await this.vent(30);
+      id('verktoyUtsnitt').click();
+      await this.vent(30);
+      const utsnittPaa = StikkutsnittUI._aktiv === true;
+      StegUI.tilSteg('rett');
+      await this.vent(30);
+      this.sjekk('stegbytte slår av Utsnitt til stikning', utsnittPaa && !StikkutsnittUI._aktiv && Kart.kart.dragging.enabled(),
+        utsnittPaa + ' → ' + StikkutsnittUI._aktiv);
       await alleSteg('ror');
       App.byttAnlegg(App.P.anlegg[0].id);
       await this.vent(80);
@@ -5151,6 +5183,35 @@ const Nettlesertest = {
         [...linje.querySelectorAll('.stegknapp')].filter(k => synlig(k.querySelector('.stegnavn'))).length === 1);
       this.sjekk('mobil: stegpanelet ligger over kartet, nede',
         getComputedStyle(document.querySelector('.stegpanel')).position === 'absolute');
+      /* MENYER OG KARTPANELER LIGGER ØVERST. Raden med det som alltid trengs,
+         lå oppå lagvalget, og bunnskuffen lå oppå menyene – et trykk på den
+         nederste raden i en meny traff skuffen. Hvert hjørne av panelet skal
+         være panelet selv. */
+      const overst = (el) => {
+        const b = el.getBoundingClientRect();
+        return [[b.left + 6, b.top + 6], [b.right - 6, b.top + 6], [b.left + 6, b.bottom - 6], [b.right - 6, b.bottom - 6]]
+          .filter(([x, y]) => y < innerHeight && x < innerWidth)
+          .every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+      };
+      id('kartlagknapp').click();
+      await this.vent(60);
+      // midt i raden med det som alltid trengs – der den og lagvalget overlapper
+      const al = document.querySelector('.alltidverktoy').getBoundingClientRect();
+      const kp = id('kartlagpanel').getBoundingClientRect();
+      const ky = al.top + al.height / 2, kx = kp.left + kp.width / 2;
+      const iRaden = ky > kp.top && ky < kp.bottom;
+      this.sjekk('mobil: lagvalget ligger over raden med verktøy', synlig(id('kartlagpanel')) && overst(id('kartlagpanel'))
+        && (!iRaden || id('kartlagpanel').contains(document.elementFromPoint(kx, ky))), iRaden ? 'overlapper' : 'overlapper ikke');
+      id('kartlagknapp').click();
+      await this.vent(40);
+      id('knappMeny').click();
+      await this.vent(60);
+      // på en lav telefon når menyen ned i bunnskuffen – legg den der
+      const tm = id('toppmeny');
+      tm.style.top = (innerHeight - tm.offsetHeight - 80) + 'px';
+      this.sjekk('mobil: ☰-menyen ligger over bunnskuffen', synlig(tm) && overst(tm));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await this.vent(40);
       id('verktoyStikkSkriv').click();
       await this.vent(120);
       const lukk = id('dialogLukk');
