@@ -1668,6 +1668,42 @@ const Ror = (() => {
   }
 
   /**
+   * Legger inn et punkt som ikke er målt – en kum, en pumpestasjon … – der
+   * brukeren klikket (o, n i fila sin sone) med høyden brukeren har skrevet.
+   * Det er en retting som punktene «Endre rør» setter inn (`retting.nye`, se
+   * `brukRetting`), uten strekk: det står for seg selv og er merket `lagtTil`.
+   *
+   * En ny kode får rad i kodetabellen som punkt med `type`; en kode som finnes,
+   * beholder sin. En ledningskode kan ikke brukes – punktet ville blitt en del
+   * av røret.
+   *
+   * @returns {{id:string}|{feil:string}}
+   */
+  function leggInnPunkt(ror, { kode, type, o, n, z }) {
+    if (!ror || !Array.isArray(ror.punkter)) return { feil: 'Ingen røranlegg' };
+    const k = String(kode == null ? '' : kode).trim();
+    if (!k) return { feil: 'Punktet må ha en kode' };
+    if (![o, n, z].every(Number.isFinite)) return { feil: 'Punktet må ha en høyde' };
+    ror.koder = ror.koder || {};
+    const finnes = ror.koder[kanonisk(ror, k)] || ror.koder[k];
+    if (finnes && finnes.form === 'linje') return { feil: `«${k}» er en ledning i kodetabellen – velg en punktkode` };
+    if (!finnes) {
+      ror.koder = koderFra([{ kode: k }], ror.koder);
+      const ny = ror.koder[k];
+      ny.form = 'punkt';
+      ny.farge = 'punkt';
+      ny.punkttype = PUNKTTYPER[type] ? type : punkttype(k);
+    }
+    const r = ror.retting || (ror.retting = nyRetting());
+    if (!r.nye) r.nye = [];
+    const id = nyPunktId(ror);
+    const nr = ror.punkter.reduce((m, p) => Math.max(m, Number.isFinite(p.nr) ? p.nr : 0), 0) + 1;
+    r.nye.push({ id, nr, kode: k, o: +o.toFixed(3), n: +n.toFixed(3), z: +z.toFixed(3) });
+    brukRetting(ror);
+    return { id };
+  }
+
+  /**
    * Gir punktene `ider` et nytt navn (en annen kode) – som en retting, se
    * `brukRetting`. Brukes på en bit av en ledning som er klippet ut med
    * «Bryt»: velges en kode som finnes, blir biten en del av den ledningen;
@@ -2115,7 +2151,7 @@ const Ror = (() => {
     kanonisk, forslagSammen, slaaSammenKoder, skillKode, ikkeSamme,
     lagTilXY, tilLatLon, erUtm, sjekkKoordinater, gjettSone, slaSammen, slaSammenAnlegg, byttPunkter, rensRetting, slaSammenFiler, dimensjon, hoppetOver, kildetekst, navnFraFil,
     korridor, profil, objekterLangs, objekterPaaLinjer, sammendrag, merknader, spenn,
-    nyRor, nyRetting, brukRetting, innmalt, giNavn, flyttTil, rettUt, nyPunktId, StandardRormal, FARGER,
+    nyRor, nyRetting, brukRetting, innmalt, giNavn, leggInnPunkt, flyttTil, rettUt, nyPunktId, StandardRormal, FARGER,
     PUNKTTYPER, punkttype, punkttypeAv
   };
 })();

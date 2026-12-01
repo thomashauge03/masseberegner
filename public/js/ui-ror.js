@@ -72,7 +72,7 @@ const RorUI = {
     if (id('ror_velg')) id('ror_velg').onchange = e => this.velgLinje(e.target.value);
     if (id('ror_forrige')) id('ror_forrige').onclick = () => this.blaa(-1);
     if (id('ror_neste')) id('ror_neste').onclick = () => this.blaa(1);
-    for (const [knapp, modus] of [['verktoyRorAv', 'rorAv'], ['verktoyRorBryt', 'rorBryt'], ['verktoyRorNavn', 'rorNavn'],
+    for (const [knapp, modus] of [['verktoyRorAv', 'rorAv'], ['verktoyRorBryt', 'rorBryt'], ['verktoyRorNavn', 'rorNavn'], ['verktoyRorObjekt', 'rorObjekt'],
       ['verktoyRorKoble', 'rorKoble'], ['verktoyRorEndre', 'rorEndre'], ['verktoyRorPunkt', 'rorPunkt'], ['verktoyRorRett', 'rorRett']]) {
       if (id(knapp)) id(knapp).onclick = () => Kart.settModus(Kart.modus === modus ? 'rediger' : modus);
     }
@@ -277,6 +277,9 @@ const RorUI = {
     } else if (modus === 'rorNavn') {
       this._navnKlikk(r, u, tol, iFila);
       return;
+    } else if (modus === 'rorObjekt') {
+      this.objektDialog(u, latlng);
+      return;
     } else if (modus === 'rorEndre') {
       if (!this._nyttPunkt(r, u, tol, iFila)) return;
     } else if (modus === 'rorRett') {
@@ -372,6 +375,89 @@ const RorUI = {
     boks.classList.remove('skjult');
     felt.focus();
     felt.select();
+  },
+
+  /**
+   * «Legg inn punkt»: et klikk der en kum, pumpestasjon … står, som ikke er
+   * målt inn. Dialogen spør om typen, koden og høyden. Høyden foreslås fra
+   * terrenget der det er hentet – den står i feltet, og brukeren ser og kan
+   * rette den før punktet legges inn. Se Ror.leggInnPunkt.
+   */
+  objektDialog(u) {
+    const app = this.app, r = app.P.ror;
+    const boks = document.getElementById('dialog');
+    const innhold = document.getElementById('dialoginnhold');
+    const lukkeknapp = document.getElementById('dialogLukk');
+    // terrenget er i regnesonen; klikket er i fila sin
+    let terreng = NaN;
+    try {
+      const q = Ror.lagTilXY(r.sone, app.sone)({ o: u.x, n: u.y });
+      if (app.terreng && app.terreng.z) terreng = app.terreng.z(q.x, q.y);
+    } catch (e) { terreng = NaN; }
+    const harTerreng = Number.isFinite(terreng);
+    const punktkoder = Object.keys(r.koder || {}).filter(k => r.koder[k] && r.koder[k].form === 'punkt')
+      .sort((a, b) => a.localeCompare(b, 'nb'));
+    const typer = Object.entries(Ror.PUNKTTYPER);
+    const standardkode = type => (Ror.PUNKTTYPER[type] ? Ror.PUNKTTYPER[type].objtype.toLowerCase() : 'punkt');
+    document.getElementById('dialogtittel').textContent = 'Legg inn punkt';
+    innhold.innerHTML = `
+      <div class="rorinnstilling"><label for="rorObjektType">Hva det er</label>
+        <select id="rorObjektType" class="minivalg">${typer.map(([v, t]) =>
+          `<option value="${escapeAttr(v)}"${v === 'kum' ? ' selected' : ''}>${escapeHtml(t.navn)}</option>`).join('')}</select></div>
+      <div class="rorinnstilling"><label for="rorObjektKode">Kode</label>
+        <input id="rorObjektKode" list="rorObjektKoder" autocomplete="off" value="kum">
+        <datalist id="rorObjektKoder">${punktkoder.map(k => `<option value="${escapeAttr(k)}">`).join('')}</datalist></div>
+      <div class="rorinnstilling"><label for="rorObjektZ">Høyde</label>
+        <input id="rorObjektZ" class="minitall" type="number" step="0.01" value="${harTerreng ? +terreng.toFixed(2) : ''}"> moh</div>
+      <p class="notis">${harTerreng
+        ? 'Høyden er terrenget her (DTM1). Rett den om du vet bedre – for en kum er det lokket.'
+        : 'Terrenget er ikke hentet her – skriv høyden. For en kum er det lokket.'}
+        Punktet merkes som lagt til, ikke målt – også i SOSI-fila og den andre eksporten.</p>
+      <div class="knapperad" style="justify-content:flex-end">
+        <button class="knapp" id="rorObjektAvbryt">Avbryt</button>
+        <button class="knapp primaer" id="rorObjektOk">Legg inn</button>
+      </div>`;
+    const gammelLukk = lukkeknapp.onclick;
+    const lukk = () => { boks.classList.add('skjult'); lukkeknapp.onclick = gammelLukk; };
+    lukkeknapp.onclick = lukk;
+    const typeFelt = innhold.querySelector('#rorObjektType');
+    const kodeFelt = innhold.querySelector('#rorObjektKode');
+    const zFelt = innhold.querySelector('#rorObjektZ');
+    // koden følger typen til brukeren skriver sin egen; en kode som finnes, har sin type
+    let egenKode = false;
+    typeFelt.onchange = () => { if (!egenKode) kodeFelt.value = standardkode(typeFelt.value); };
+    kodeFelt.oninput = () => {
+      egenKode = true;
+      const k = r.koder[kodeFelt.value.trim()];
+      if (k && k.form === 'punkt') {
+        const t = Ror.punkttypeAv(k, kodeFelt.value.trim());
+        if (t) typeFelt.value = t;
+      }
+    };
+    innhold.querySelector('#rorObjektAvbryt').onclick = lukk;
+    innhold.querySelector('#rorObjektOk').onclick = () => {
+      const z = parseFloat(String(zFelt.value).replace(',', '.'));
+      if (!Number.isFinite(z)) { zFelt.focus(); app.status('Skriv høyden til punktet'); return; }
+      const kode = kodeFelt.value.trim() || standardkode(typeFelt.value);
+      // sjekkes før angresteget: en ledningskode ville gjort punktet til en del av røret
+      const k0 = r.koder[Ror.kanonisk(r, kode)] || r.koder[kode];
+      if (k0 && k0.form === 'linje') { app.status(`«${kode}» er en ledning i kodetabellen – velg en punktkode`); kodeFelt.focus(); return; }
+      app.merk('la inn ' + kode);
+      const svar = Ror.leggInnPunkt(r, { kode, type: typeFelt.value, o: u.x, n: u.y, z });
+      if (svar.feil) { app.status(svar.feil); kodeFelt.focus(); return; }
+      lukk();
+      const t = Ror.PUNKTTYPER[Ror.punkttypeAv(r.koder[kode], kode)];
+      app.status(`La inn «${kode}»${t ? ' (' + t.navn + ')' : ''} med høyden ${Rapport.tall(z, 2)} – merket som ikke målt. `
+        + 'Klikk på det med «Endre punkt» for å flytte, endre høyden eller ta det bort.');
+      app.tegnAlt();
+      app.planlegg(30);
+      this.vis();
+    };
+    zFelt.onkeydown = kodeFelt.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); innhold.querySelector('#rorObjektOk').click(); }
+    };
+    boks.classList.remove('skjult');
+    (harTerreng ? typeFelt : zFelt).focus();
   },
 
   /**

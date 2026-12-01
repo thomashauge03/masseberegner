@@ -202,7 +202,7 @@ const Nettlesertest = {
       'grensesnittbredder', 'panelhoder',
       'tomt', 'tomteksport', 'tomterydding', 'tomtsnittOverbygning',
       'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag', 'tegningLager', 'tegningPdf', 'tegningA', 'tegningB', 'tegningC',
-      'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn', 'rorPunktEksport',
+      'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn', 'rorPunktEksport', 'rorLeggInn',
       'rorProfil', 'ror3d', 'rorRapport', 'rorPdf', 'rorForklaring',
       'groftBeregning', 'groftFane', 'groftKoder', 'groftVerktoy', 'groftKnutepunkt', 'groftProfil', 'groft3d',
       'groftRapport', 'groftAvstiving',
@@ -11695,6 +11695,66 @@ ${rader.join('\n')}
       await this.vent(300);
       this.sjekk('angre tar typen tilbake', App.P.ror.koder.PKT.punkttype === '');
     } finally {
+      await this._rorTilbake(foer);
+    }
+  },
+
+  /**
+   * «Legg inn punkt»: en pumpestasjon som ikke er målt, legges inn med et
+   * klikk i kartet. Den merkes som lagt til i SOSI-fila, og kan angres.
+   */
+  async rorLeggInn() {
+    const foer = JSON.stringify(App.P);
+    try {
+      App.P = App.nyttProsjekt();
+      await RorUI.importerTekst(this._rorXml(), 'asbuilts_Prove.xml', {}, { sone: 32, maal: 'nytt' });
+      await this.ventPaBeregning(30000);
+      const o = Geo.tilUtm(58.1412, 7.0705, 32);
+      const ll = (x, y) => { const g = Geo.fraUtm(o.x + x, o.y + y, 32); return L.latLng(g.lat, g.lon); };
+      const r = () => App.P.ror;
+      this.sjekk('knappen «Legg inn punkt» vises', !document.getElementById('verktoyRorObjekt').classList.contains('skjult'));
+      Kart.settModus('rorObjekt');
+      this.sjekk('modusen står på', Kart.modus === 'rorObjekt' && document.getElementById('verktoyRorObjekt').classList.contains('aktiv'));
+      Kart.kart.setView(ll(30, 20), 19, { animate: false });
+      RorUI.kartklikk('rorObjekt', ll(30, 20));
+      const type = document.getElementById('rorObjektType'), kode = document.getElementById('rorObjektKode');
+      const z = document.getElementById('rorObjektZ');
+      this.sjekk('dialogen spør om type, kode og høyde – kum først', !!type && type.value === 'kum' && kode.value === 'kum' && !!z);
+      type.value = 'pumpestasjon';
+      type.dispatchEvent(new Event('change'));
+      this.sjekk('  koden følger typen', kode.value === 'pumpestasjon', kode.value);
+      // uten høyde: ingenting legges inn
+      z.value = '';
+      const nyeFoer = (r().retting.nye || []).length;
+      document.getElementById('rorObjektOk').click();
+      this.sjekk('  uten høyde legges ingenting inn', (r().retting.nye || []).length === nyeFoer
+        && !document.getElementById('dialog').classList.contains('skjult'));
+      z.value = '22.5';
+      document.getElementById('rorObjektOk').click();
+      await this.ventPaBeregning(30000);
+      const p = r().punkter.find(q => q.kode === 'pumpestasjon');
+      this.sjekk('pumpestasjonen er lagt inn der det ble klikket, med høyden', !!p && p.lagtTil && p.z === 22.5
+        && Math.abs(p.o - o.x - 30) < 0.05 && Math.abs(p.n - o.y - 20) < 0.05, JSON.stringify(p));
+      this.sjekk('  dialogen er lukket', document.getElementById('dialog').classList.contains('skjult'));
+      this.sjekk('  kodetabellen har den som pumpestasjon', r().koder.pumpestasjon && r().koder.pumpestasjon.punkttype === 'pumpestasjon');
+      const sos = RorEksport.sosi(App, App.resultat);
+      this.sjekk('  SOSI: som Pumpestasjon, merket lagt til', /\.\.OBJTYPE Pumpestasjon\r\n\.\.NAVN "pumpestasjon"\r\n\.\.MERKNAD "Lagt til, ikke innmålt"/.test(sos));
+      // en ledningskode avvises i dialogen
+      RorUI.kartklikk('rorObjekt', ll(35, 20));
+      document.getElementById('rorObjektKode').value = '90PE';
+      document.getElementById('rorObjektZ').value = '20';
+      document.getElementById('rorObjektOk').click();
+      this.sjekk('en ledningskode avvises – punktet ville blitt en del av røret',
+        !r().punkter.some(q => q.lagtTil && q.kode === '90PE' && Math.abs(q.n - o.y - 20) < 0.1)
+        && !document.getElementById('dialog').classList.contains('skjult'));
+      document.getElementById('rorObjektAvbryt').click();
+      await App.angre();
+      await this.vent(300);
+      this.sjekk('angre tar pumpestasjonen bort', !r().punkter.some(q => q.kode === 'pumpestasjon'));
+      Kart.settModus('rediger');
+    } finally {
+      const d = document.getElementById('dialog');
+      if (d && !d.classList.contains('skjult')) document.getElementById('dialogLukk').click();
       await this._rorTilbake(foer);
     }
   },

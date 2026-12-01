@@ -528,6 +528,62 @@ console.log('\nKummer, pumpestasjoner og andre målte punkt i eksporten');
   paastand('uten typen i tabellen gjelder det koden sier', Ror.punkttypeAv({}, 'kum') === 'kum' && Ror.punkttypeAv(undefined, 'PKT') === '');
 }
 
+console.log('\nLegg inn punkt: en kum eller pumpestasjon som ikke er målt');
+{
+  const Pr = require(js('prosjektform.js'));
+  const pkt = (id, nr, kode, x, y, z) => ({ id, nr, kode, o: X0 + x, n: Y0 + y, z });
+  const lagRor = () => {
+    const punkter = [0, 10, 20].map((x, i) => pkt('v' + i, i + 1, 'vann 110', x, 0, 100));
+    const r = Object.assign(Ror.nyRor(), { punkter });
+    r.koder = Ror.koderFra(punkter, {});
+    return r;
+  };
+  const r = lagRor();
+  const a = Ror.leggInnPunkt(r, { kode: 'pumpestasjon', type: 'pumpestasjon', o: X0 + 25, n: Y0 + 4, z: 101.2351 });
+  paastand('punktet er lagt inn som en retting, merket lagt til', !!a.id && r.retting.nye.length === 1
+    && r.punkter.some(p => p.id === a.id && p.lagtTil && p.z === 101.235 && p.nr === 4), JSON.stringify(r.retting.nye));
+  paastand('  uten strekk – det står for seg selv', !('paaStrekk' in r.retting.nye[0]));
+  paastand('  ny kode: punkt, med typen som ble valgt', r.koder.pumpestasjon.form === 'punkt'
+    && r.koder.pumpestasjon.punkttype === 'pumpestasjon' && r.koder.pumpestasjon.vis !== false);
+  const b = Ror.leggInnPunkt(r, { kode: 'KS', type: 'kum', o: X0 + 5, n: Y0 + 1, z: 100.5 });
+  paastand('  en kode som ikke sier noe, får typen som ble valgt', !!b.id && r.koder.KS.punkttype === 'kum' && r.koder.KS.form === 'punkt');
+  paastand('en ledningskode avvises', /ledning/.test(Ror.leggInnPunkt(r, { kode: 'vann 110', type: 'kum', o: X0, n: Y0, z: 1 }).feil || ''));
+  paastand('uten høyde avvises', !!Ror.leggInnPunkt(r, { kode: 'kum', type: 'kum', o: X0, n: Y0, z: NaN }).feil);
+  paastand('uten kode avvises', !!Ror.leggInnPunkt(r, { kode: '  ', type: 'kum', o: X0, n: Y0, z: 1 }).feil);
+  paastand('de avviste la ikke inn noe', r.retting.nye.length === 2);
+  const bygg = Ror.byggLinjer(r, { maksAvstand: 25 }, p => ({ x: p.o, y: p.n }));
+  paastand('  røret er som før – punktene er ikke en del av det', bygg.linjer.length === 1 && bygg.linjer[0].punkter.length === 3);
+  const app = { P: { navn: 'Prøve', ror: r }, sone: 32 };
+  const res = { type: 'ror', sone: 32, bygg, linjer: bygg.linjer, profiler: new Map(), kummer: [], bakkefaktor: 1 };
+  const sos = RorEksport.sosi(app, res);
+  paastand('SOSI: pumpestasjonen med merknaden «Lagt til, ikke innmålt»',
+    /\.\.OBJTYPE Pumpestasjon\r\n\.\.NAVN "pumpestasjon"\r\n\.\.MERKNAD "Lagt til, ikke innmålt"\r\n\.\.NØH\r\n6500004000 500025000 101235/.test(sos), sos.slice(-300));
+  paastand('KOF: hodet sier at punktet ikke er målt', /pumpestasjon \(Pumpestasjon\) – lagt til, ikke målt/.test(RorEksport.kof(app, res)));
+  paastand('LandXML: desc sier det', /desc="Pumpestasjon – lagt til, ikke målt"/.test(RorEksport.landxml(app, res)));
+  paastand('DXF: teksten sier det', /\npumpestasjon \(lagt til\)\r?\n/.test(RorEksport.dxf(app, res)));
+  paastand('GeoJSON: lagt_til', RorEksport.geojson(app, res).features.some(f => f.properties.kode === 'pumpestasjon' && f.properties.lagt_til === true));
+  paastand('svaret sier hvor mange som er lagt til', RorEksport.utelatt(app, res).some(m => /Med, men lagt til, ikke målt: 2 punkt/.test(m)),
+    RorEksport.utelatt(app, res).join(' | '));
+  // et målt punkt får ingen merknad
+  const m = lagRor();
+  m.punkter.push(pkt('k', 9, 'kum', 3, 1, 100));
+  m.koder = Ror.koderFra(m.punkter, m.koder);
+  const mb = Ror.byggLinjer(m, { maksAvstand: 25 }, p => ({ x: p.o, y: p.n }));
+  const ms = RorEksport.sosi({ P: { navn: 'm', ror: m }, sone: 32 }, { type: 'ror', sone: 32, bygg: mb, linjer: mb.linjer, kummer: [] });
+  paastand('et målt punkt har ingen merknad', /\.\.OBJTYPE Kum/.test(ms) && !/MERKNAD/.test(ms));
+  // hent fra Makin: punktet brukeren la inn, står
+  const u = Ror.byttPunkter(r, lagRor().punkter);
+  r.punkter = u.punkter;
+  Ror.rensRetting(r, new Set(u.punkter.map(p => p.id)));
+  Ror.brukRetting(r);
+  paastand('etter «Hent fra Makin» står punktene som er lagt inn', r.punkter.filter(p => p.lagtTil).length === 2 && u.borte === 0);
+  // prosjektfila
+  const P = Pr.klargjor(JSON.parse(JSON.stringify({ navn: 'p', aktivt: 'r1', anlegg: [{ id: 'r1', type: 'ror', ror: r }] })));
+  const pr = P.anlegg[0].ror;
+  paastand('prosjektfila: punktet og kodens type står', pr.punkter.some(p => p.lagtTil && p.kode === 'pumpestasjon')
+    && pr.koder.pumpestasjon.punkttype === 'pumpestasjon');
+}
+
 /* ---------------- sluttsum ---------------- */
 console.log(`\n${ok} tester ok, ${feil} feil`);
 process.exit(feil ? 1 : 0);

@@ -22,6 +22,8 @@ const RorEksport = (() => {
   const _ror = () => (typeof Ror !== 'undefined' ? Ror : require('./ror.js'));
   /* Systemet i kodetabellen som ledningstype i SOSI – programmets egen katalog,
      som objekttypene (se Ror.PUNKTTYPER). */
+  /* Et punkt brukeren har lagt inn selv – en kum som ikke ble målt. */
+  const IKKE_MAALT = 'lagt til, ikke målt';
   const LEDNINGSTYPER = { vann: 'Vann', spill: 'Spillvann', overvann: 'Overvann', drens: 'Drens',
     kabel: 'Kabelrør', felles: 'Felles avløp' };
 
@@ -175,6 +177,10 @@ const RorEksport = (() => {
     if (alene.size) ut.push(`Ikke med: ${sum(alene)} rørpunkt som står alene og ikke er i noe rør (${liste(alene)})`);
     const avN = (r.punkter || []).filter(p => av.has(p.id)).length;
     if (avN) ut.push(`Ikke med: ${avN} punkt som er slått av`);
+    // med, men ikke målt: det brukeren har lagt inn selv – merket i fila også
+    const lagt = new Map();
+    for (const q of punktobjekter(app, res)) if (q.lagtTil) telle(lagt, q.kode);
+    if (lagt.size) ut.push(`Med, men ${IKKE_MAALT}: ${sum(lagt)} punkt (${liste(lagt)}) – merket i fila`);
     return ut;
   }
 
@@ -406,8 +412,9 @@ const RorEksport = (() => {
       const type = R.punkttypeAv(koder[kode] || koder[p.kode], kode);
       if (!type) continue;
       const t = R.PUNKTTYPER[type], q = tilXY(p);
+      // lagtTil: lagt inn av brukeren, ikke målt – fila skal si det
       ut.push({ nr: ut.length + 1, id: p.id, kode: p.kode, type, objtype: t.objtype, kof: t.kof,
-        o: p.o, n: p.n, x: q.x, y: q.y, z: p.z });
+        o: p.o, n: p.n, x: q.x, y: q.y, z: p.z, lagtTil: !!p.lagtTil });
     }
     return ut;
   }
@@ -422,7 +429,7 @@ const RorEksport = (() => {
   }
   /** Rørene, og så hva hvert målt punkt er: «P1 = kum 1000 (Kum)» – KOF har bare åtte tegn til koden. */
   function kofMerknader(d, pk = []) {
-    return d.map(beskriv).concat(pk.map(q => `P${q.nr} = ${q.kode} (${q.objtype})`));
+    return d.map(beskriv).concat(pk.map(q => `P${q.nr} = ${q.kode} (${q.objtype})${q.lagtTil ? ' – ' + IKKE_MAALT : ''}`));
   }
 
   /**
@@ -499,7 +506,8 @@ const RorEksport = (() => {
     }
     // de målte punktene: koden fra innmålingen, og hva punktet er i desc
     for (const q of punktobjekter(app, res)) {
-      punkt.push(`    <CgPoint name="${E.xml(pre + 'P' + q.nr)}" code="${E.xml(q.kode)}" desc="${E.xml(q.objtype)}">${nez(q)}</CgPoint>`);
+      const desc = q.objtype + (q.lagtTil ? ' – ' + IKKE_MAALT : '');
+      punkt.push(`    <CgPoint name="${E.xml(pre + 'P' + q.nr)}" code="${E.xml(q.kode)}" desc="${E.xml(desc)}">${nez(q)}</CgPoint>`);
     }
     return { linjer, punkter: punkt };
   }
@@ -596,8 +604,10 @@ const RorEksport = (() => {
        og tallene slik de ble målt, i fila sin sone. */
     for (const q of innmalt ? punktobjekter(app, res) : []) {
       omr({ x: q.o, y: q.n });
-      rader.push(`.PUNKT ${id++}:`, '..OBJTYPE ' + q.objtype, '..NAVN ' + E.sosiTekst(q.kode),
-        '..NØH', `${cm(q.n)} ${cm(q.o)} ${cm(q.z)}`);
+      rader.push(`.PUNKT ${id++}:`, '..OBJTYPE ' + q.objtype, '..NAVN ' + E.sosiTekst(q.kode));
+      // et punkt brukeren har lagt inn, er ikke innmålt – det skal mottakeren se
+      if (q.lagtTil) rader.push('..MERKNAD ' + E.sosiTekst('Lagt til, ikke innmålt'));
+      rader.push('..NØH', `${cm(q.n)} ${cm(q.o)} ${cm(q.z)}`);
     }
     if (!Number.isFinite(minN)) throw new Error('Ingen rør å skrive');
     return { rader, omr: { minN, maksN, minO, maksO }, niva: 2, nesteId: id, enhet, sone: sosiSone(app, res) };
@@ -667,7 +677,7 @@ const RorEksport = (() => {
       par(10, q.x.toFixed(4)); par(20, q.y.toFixed(4)); par(30, q.z.toFixed(4));
       par(0, 'TEXT'); par(8, lag); par(62, 7);
       par(10, (q.x + 0.3).toFixed(4)); par(20, q.y.toFixed(4)); par(30, q.z.toFixed(4));
-      par(40, '0.3'); par(1, q.kode);
+      par(40, '0.3'); par(1, q.kode + (q.lagtTil ? ' (lagt til)' : ''));
     }
     return ut;
   }
@@ -710,7 +720,7 @@ const RorEksport = (() => {
     }
     for (const q of punktobjekter(app, res)) {
       f.push({ type: 'Feature', properties: { type: 'punkt', punkttype: q.objtype, kode: q.kode, hoyde: tall(q.z, 3),
-        hoydereferanse: 'NN2000' }, geometry: { type: 'Point', coordinates: ll(q) } });
+        lagt_til: q.lagtTil, hoydereferanse: 'NN2000' }, geometry: { type: 'Point', coordinates: ll(q) } });
     }
     return { type: 'FeatureCollection', features: f };
   }
