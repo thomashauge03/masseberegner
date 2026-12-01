@@ -207,7 +207,10 @@ function lagFellesprosjekter({ base, buffer, bruker, tegningslager }) {
   /* ---------------- grensesnittet ---------------- */
 
   return {
-    /** Basens prosjekter og denne brukerens usendte rader. Uten nett: bare bufferet. */
+    /**
+     * Basens prosjekter og denne brukerens usendte rader. Uten nett: alle
+     * brukerens rader i bufferet, sendt eller ikke, merket `utenNett`.
+     */
     async liste() {
       // bufferet leses FØRST: en rad som sendes etterpå, er da ennå usendt her og blir ikke ryddet bort
       const rader = await buffer.alle();
@@ -225,7 +228,7 @@ function lagFellesprosjekter({ base, buffer, bruker, tegningslager }) {
           });
         }
       }
-      return Synk.flettListe(fjern || [], rader, id);
+      return Synk.flettListe(fjern, rader, id);
     },
 
     /** Usendt lokalt vinner; ellers basen hvis den er nyere; uten nett bufferet. */

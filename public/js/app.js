@@ -8165,12 +8165,15 @@ const App = {
       return;
     }
     const felles = !!Lager.felles;
+    // uten nett er lista den lokale kopien på maskinen (også det som alt er sendt)
+    const utenNett = felles && (!!liste.utenNett || liste.some(p => p.utenNett));
     /* I fellesbasen: hvem som lagret sist. En rad som ikke er sendt, har bare
        bruker-id-en på maskinen – den får merket i stedet. */
     const under = p => {
       const tid = new Date(p.endret).toLocaleString('nb-NO');
       if (!felles) return tid;
       if (p.ikkeSendt) return `${tid} <span class="ikkesendt-merke">Ikke sendt</span>`;
+      if (p.utenNett) return `${tid} <span class="ikkesendt-merke">Uten nett – lokal kopi</span>`;
       return p.endretAv ? `${tid} · ${escapeHtml(p.endretAv)}` : tid;
     };
     const innhold = document.getElementById('dialoginnhold');
@@ -8188,7 +8191,9 @@ const App = {
             <button class="knapp" data-slett="${escapeAttr(p.navn)}">Slett</button>
           </div>`).join('')
         : '<p class="tomtekst">Ingen lagrede prosjekter ennå.</p>'}
-      <p class="notis" style="margin-top:12px">${felles
+      <p class="notis" style="margin-top:12px">${utenNett
+        ? 'Uten nett – lista viser kopiene på denne maskinen. Det andre har lagret siden, kommer når nettet er tilbake.'
+        : felles
         ? 'Prosjektene ligger i fellesbasen. Alle med tilgang ser dem.'
         : `Prosjektene ligger i nettleseren på denne maskinen.
       Eksporter en fil for å ta med prosjektet til en annen maskin eller ta sikkerhetskopi.`}</p>`;

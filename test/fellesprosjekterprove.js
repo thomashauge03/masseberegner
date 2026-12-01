@@ -386,15 +386,26 @@ async function kaster(f) {
     await s.ola.lagre('Sendt veg', prosjekt('Sendt veg', 1));
     s.olaBase.nede = true;
     await s.ola.lagre('Usendt veg', prosjekt('Usendt veg', 1));
+    // en annen brukers rad i samme buffer hører ikke med
+    await s.olaBuffer.put({
+      nokkel: KARI.id + '\u0000' + 'Karis veg', bruker: KARI.id, navn: 'Karis veg', endret: '2026-12-01T09:00:00.000Z',
+      data: prosjekt('Karis veg', 1), versjon: 1, sendt: true, konflikt: null, gammeltNavn: null
+    });
     const liste = await s.ola.liste();
-    paastand('liste uten nett viser bufferet',
-      liste.length === 1 && liste[0].navn === 'Usendt veg' && liste[0].ikkeSendt === true,
+    const sendt = liste.find(p => p.navn === 'Sendt veg');
+    const usendt = liste.find(p => p.navn === 'Usendt veg');
+    paastand('liste uten nett viser hele bufferet til brukeren, sendt og usendt, merket uten nett',
+      liste.length === 2 && usendt && usendt.ikkeSendt === true && usendt.utenNett === true
+      && sendt && sendt.ikkeSendt === false && sendt.utenNett === true && liste.utenNett === true,
       JSON.stringify(liste));
+    paastand('det sendte prosjektet kan åpnes uten nett',
+      JSON.stringify(await s.ola.hent('Sendt veg')) === JSON.stringify(prosjekt('Sendt veg', 1)));
     s.olaBase.nede = false;
     const paa = await s.ola.liste();
     paastand('liste med nett fletter basen og usendte',
       paa.map(p => p.navn).sort().join('|') === 'Sendt veg|Usendt veg'
-      && paa.find(p => p.navn === 'Sendt veg').endretAv === 'ola@hm.no',
+      && paa.find(p => p.navn === 'Sendt veg').endretAv === 'ola@hm.no'
+      && !paa.some(p => p.utenNett) && !paa.utenNett,
       JSON.stringify(paa));
   }
 

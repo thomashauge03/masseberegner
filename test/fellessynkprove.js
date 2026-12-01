@@ -71,6 +71,13 @@ const lik = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     ann.ikkeSendt === false && ann.endretAv === 'kari@eksempel.test' && ann.endret === '2026-11-02T10:00:00Z'
     && !f.some(r => r.navn === 'Sendt'), JSON.stringify(f));
   paastand('flett: sortert nyest først', lik(f.map(r => r.navn), ['Vegen', 'Annen']));
+  // uten nett (basens liste er null): alle denne brukerens rader, sendt eller ikke, merket
+  const uten = Fellessynk.flettListe(null, buffer, 'ola@eksempel.test');
+  paastand('flett uten nett: brukerens sendte og usendte rader, merket uten nett',
+    lik(uten.map(r => r.navn), ['Sendt', 'Vegen']) && uten.every(r => r.utenNett === true)
+    && uten.find(r => r.navn === 'Sendt').ikkeSendt === false && uten.find(r => r.navn === 'Vegen').ikkeSendt === true
+    && uten.utenNett === true, JSON.stringify(uten));
+  paastand('flett med nett: ingen uten nett-merker', !f.utenNett && !f.some(r => r.utenNett));
 
   const t = e => Fellessynk.tolkFeil(e);
   paastand('tolkFeil: TypeError er nett', t(new TypeError('Failed to fetch')) === 'nett');

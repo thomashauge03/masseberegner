@@ -56,8 +56,14 @@ const Fellessynk = {
    * Basens rader og denne brukerens usendte bufferrader i én liste, nyest først.
    * Usendt vinner på samme navn. `storrelse` er som Lager.liste (lengden på
    * JSON-en); basens rader har ikke data her, så de får 0.
+   *
+   * `fjern === null` betyr uten nett (basens liste kunne ikke hentes): da er
+   * den lokale kopien alt vi har, og ALLE denne brukerens rader er med – også
+   * de som alt er sendt, så gårsdagens prosjekter kan åpnes ute i felten. Hver
+   * rad og lista selv får `utenNett: true`.
    */
   flettListe(fjern, buffer, bruker) {
+    const utenNett = fjern === null;
     const samlet = new Map();
     for (const r of fjern || []) {
       if (!r || !r.navn) continue;
@@ -67,15 +73,19 @@ const Fellessynk = {
       });
     }
     for (const b of buffer || []) {
-      if (!b || !b.navn || b.bruker !== bruker || b.sendt) continue;
-      samlet.set(b.navn, {
-        navn: b.navn, endret: b.endret, endretAv: b.bruker,
-        ikkeSendt: true, konflikt: !!b.konflikt,
+      if (!b || !b.navn || b.bruker !== bruker || (b.sendt && !utenNett)) continue;
+      const rad = {
+        navn: b.navn, endret: b.endret, endretAv: b.sendt ? null : b.bruker,
+        ikkeSendt: !b.sendt, konflikt: !!b.konflikt,
         storrelse: JSON.stringify(b.data || {}).length
-      });
+      };
+      if (utenNett) rad.utenNett = true;
+      samlet.set(b.navn, rad);
     }
-    return [...samlet.values()]
+    const liste = [...samlet.values()]
       .sort((a, b) => String(b.endret).localeCompare(String(a.endret)));
+    if (utenNett) liste.utenNett = true;
+    return liste;
   },
 
   /** 'nett' | 'tilgang' | 'innlogging' | 'annet' */
