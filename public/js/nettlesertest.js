@@ -202,7 +202,7 @@ const Nettlesertest = {
       'grensesnittbredder', 'panelhoder', 'utseende', 'steg', 'mobilbilde',
       'tomt', 'tomteksport', 'tomterydding', 'tomtsnittOverbygning',
       'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag', 'tegningLager', 'tegningPdf', 'tegningA', 'tegningB', 'tegningC',
-      'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn', 'rorPunktEksport', 'rorLeggInn',
+      'rorArbeidsbilde', 'rorBeregning', 'utenGroft', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn', 'rorPunktEksport', 'rorLeggInn',
       'rorProfil', 'ror3d', 'rorRapport', 'rorPdf', 'rorForklaring',
       'groftBeregning', 'groftFane', 'groftKoder', 'groftVerktoy', 'groftKnutepunkt', 'groftProfil', 'groft3d',
       'groftRapport', 'groftAvstiving',
@@ -10661,6 +10661,79 @@ const Nettlesertest = {
       this.sjekk('tilbake i vegbildet', !rute.classList.contains('rormodus') && vises('.profilpanel'));
       this.sjekk('Rør-fanen er skjult igjen', fane('ror').classList.contains('skjult'));
       this.sjekk('rørknappene er skjult igjen', document.getElementById('verktoyRorImport').classList.contains('skjult'));
+    } finally {
+      await this._rorTilbake(foer);
+    }
+  },
+
+  /* «REGN GRØFT» AV – BARE LEDNINGSNETTET.
+     Brukeren: «ikke alltid trenger grøft, men kan ta av grøft bare for å få
+     ledningsnettet», og «den regner ikke grøft om ikke». Av er av: grøfta
+     regnes ikke, tegnes ikke og står ikke i stegene – men rørene, lengdene og
+     overdekningen står, og grøftejusteringene ligger klare til den slås på. */
+  async utenGroft() {
+    const foer = JSON.stringify(App.P);
+    const id = x => document.getElementById(x);
+    try {
+      const a = App.nyttAnlegg('ror', 'Ledningsnett');
+      const les = Ror.lesLandXML(this._rorXml());
+      a.ror.punkter = les.punkter;
+      a.ror.koder = Ror.koderFra(les.punkter);
+      a.ror.groft.strekninger.push({ fra: les.punkter[0].id, til: les.punkter[3].id, fjell: 0.5 });
+      App.P.anlegg.push(a);
+      App.byttAnlegg(a.id);
+      await this.ventPaBeregning(30000);
+      this.sjekk('med grøft regnes grøfta', !!(App.resultat && App.resultat.groft));
+      App.visFane('ror');
+      await this.vent(60);
+      const av = id('groftAv');
+      this.sjekk('Rør-fanen har knappen som slår grøfta av', !!av && av.offsetParent !== null);
+      let kall = 0;
+      const ekte = Groft.beregn;
+      Groft.beregn = function () { kall++; return ekte.apply(this, arguments); };
+      try {
+        av.click();
+        await this.ventPaBeregning(30000);
+        await this.vent(60);
+        this.sjekk('knappen slår grøfta av for anlegget', a.ror.utenGroft === true);
+        this.sjekk('grøfta regnes ikke', kall === 0 && App.resultat.groft == null, kall + ' kall');
+        this.sjekk('rørene og overdekningen står', App.resultat.linjer.length === 4
+          && App.resultat.linjer.every(l => App.resultat.profiler.has(l.id)), String(App.resultat.linjer.length));
+        let kanter = 0;
+        Kart.lag.ror.eachLayer(l => { if (l.options && l.options.dashArray === '4 3') kanter++; });
+        this.sjekk('ingen grøftekant på kartet', kanter === 0, kanter + ' kanter');
+        this.sjekk('Grøft-steget er borte', !StegUI.liste('ror', a).some(s => s.id === 'groft')
+          && ![...document.querySelectorAll('#steglinje .stegknapp')].some(k => k.dataset.stegId === 'groft'));
+        this.sjekk('Grøft på strekning og Felles grøft er borte', id('verktoyGroftStrekning').classList.contains('skjult')
+          && id('verktoyGroftSammen').classList.contains('skjult'));
+        this.sjekk('grøftejusteringene blir liggende', a.ror.groft.strekninger.length === 1);
+        const paa = id('groftPaa');
+        this.sjekk('Rør-fanen sier at grøfta er av, med en knapp som slår den på',
+          !!paa && paa.offsetParent !== null && /slått av/i.test(paa.closest('.groftav') ? paa.closest('.groftav').textContent : ''));
+        this.forventFeil(/Grøfta er slått av/);
+        id('knappEksportMasser').click();
+        await this.vent(80);
+        this.sjekk('grøftemasse-eksporten sier at grøfta er av', /slått av/i.test(id('statuslinje').textContent),
+          id('statuslinje').textContent);
+        // Angre tar den tilbake – det er en knapp, og den kan angres
+        await App.angre();
+        await this.ventPaBeregning(30000);
+        // Angre bytter ut hele prosjektet – `a` er det gamle objektet, så det er App.anlegg() som teller
+        this.sjekk('Angre slår grøfta på igjen', !App.anlegg().ror.utenGroft);
+        await App.gjorOm();
+        await this.ventPaBeregning(30000);
+        this.sjekk('Gjør om slår den av igjen', App.anlegg().ror.utenGroft === true);
+        App.visFane('ror');
+        await this.vent(40);
+        kall = 0;
+        id('groftPaa').click();
+        await this.ventPaBeregning(30000);
+        this.sjekk('slått på igjen regnes grøfta', !App.anlegg().ror.utenGroft && kall > 0 && !!App.resultat.groft, kall + ' kall');
+        this.sjekk('    og Grøft-steget er tilbake',
+          [...document.querySelectorAll('#steglinje .stegknapp')].some(k => k.dataset.stegId === 'groft'));
+      } finally {
+        Groft.beregn = ekte;
+      }
     } finally {
       await this._rorTilbake(foer);
     }

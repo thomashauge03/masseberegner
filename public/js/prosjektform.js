@@ -74,6 +74,9 @@ function _rettGroft(a, G) {
     const g = malFelt(k.groft);
     if (Object.keys(g).length) k.groft = g; else delete k.groft;
   }
+  /* «Regn grøft» av – bare ledningsnettet. Bare `true` slår den av; alt annet
+     er et anlegg som regner grøft, som før. Justeringene under blir liggende. */
+  if (a.ror.utenGroft !== true) delete a.ror.utenGroft;
   const j = a.ror.groft && typeof a.ror.groft === 'object' && !Array.isArray(a.ror.groft) ? a.ror.groft : {};
   const id = v => v != null && typeof v !== 'object';
   /* Avstivingen står bare når den er en av dem regnestykket kjenner; en

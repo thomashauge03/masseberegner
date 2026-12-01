@@ -360,6 +360,9 @@ const RorEksport = (() => {
    */
   function masseRader(app, res, tall, klasse = klasseNavn) {
     if (res.skisse) throw new Error('en rørskisse har ingen grøft, og dermed ingen masser');
+    if (app && app.P && app.P.ror && app.P.ror.utenGroft) {
+      throw new Error('Grøfta er slått av for dette anlegget – slå den på i Rør-fanen for å få grøftemassene');
+    }
     const g = res.groft;
     if (!g || !g.perKode || !g.perKode.size || !(g.sum && g.sum.lengde > 0)) {
       throw new Error('Ingen grøft er regnet – terrenget mangler, eller ingen av rørene har dimensjon');

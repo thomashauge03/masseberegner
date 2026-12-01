@@ -63,7 +63,7 @@ const StegUI = {
         hjelp: 'Hent de innmålte rørene fra filer eller fra Makin. Du kan hente flere filer når som helst.' },
       { id: 'rett', navn: 'Rett opp', fane: 'ror',
         hjelp: 'Klikk der rørene ikke skal henge sammen, og koble endene som hører sammen.' },
-      { id: 'groft', navn: 'Grøft', fane: 'ror', panel: 'ror',
+      { id: 'groft', navn: 'Grøft', fane: 'ror', panel: 'ror', groft: true,
         hjelp: 'Se grøfta i profilen under kartet. Klikk to punkt for egne mål på en strekning.' },
       { id: 'rapport', navn: 'Rapport', fane: 'eksport',
         snarveier: ['klikk:knappRapport', 'klikk:knappPdf', 'fane:eksport'],
@@ -74,7 +74,7 @@ const StegUI = {
         hjelp: 'Klikk punktene langs traseen. Dobbeltklikk eller Enter avslutter, Esc avbryter.' },
       { id: 'kummer', navn: 'Kummer og fall', fane: 'ror',
         hjelp: 'Klikk på en trase for å sette en kum, eller snu fallretningen.' },
-      { id: 'groft', navn: 'Grøft', fane: 'ror', panel: 'ror',
+      { id: 'groft', navn: 'Grøft', fane: 'ror', panel: 'ror', groft: true,
         hjelp: 'Se grøfta i profilen under kartet. Klikk to punkt for egne mål på en strekning.' },
       { id: 'rapport', navn: 'Rapport', fane: 'eksport',
         snarveier: ['klikk:knappRapport', 'klikk:knappPdf', 'fane:eksport'],
@@ -125,17 +125,28 @@ const StegUI = {
     return 'veg';
   },
 
-  /** Steget man starter i: det første, eller det andre når anlegget har innhold. */
-  startsteg(type, harInnhold) {
+  /**
+   * Stegene anlegget faktisk har. Et røranlegg med «Regn grøft» av har bare
+   * ledningsnettet, og da finnes ikke Grøft-steget – man går rett fra Rett
+   * opp til Rapport.
+   */
+  liste(type, anlegg) {
     const s = this.STEG[type] || [];
+    const uten = !!(anlegg && anlegg.ror && anlegg.ror.utenGroft);
+    return uten ? s.filter(x => !x.groft) : s;
+  },
+
+  /** Steget man starter i: det første, eller det andre når anlegget har innhold. */
+  startsteg(type, harInnhold, anlegg) {
+    const s = this.liste(type, anlegg);
     if (!s.length) return null;
     return (harInnhold && s[1] ? s[1] : s[0]).id;
   },
 
-  /** `id` om steget finnes for typen – ellers det første. Et veg-steg blir aldri stående på et rør. */
-  gyldig(type, id) {
-    const s = this.STEG[type] || [];
-    return s.some(x => x.id === id) ? id : this.startsteg(type, false);
+  /** `id` om steget finnes for anlegget – ellers det første. Et veg-steg blir aldri stående på et rør. */
+  gyldig(type, id, anlegg) {
+    const s = this.liste(type, anlegg);
+    return s.some(x => x.id === id) ? id : this.startsteg(type, false, anlegg);
   },
 
   /* ══ Skjermdelen – bare i nettleseren ═══════════════════════════════ */
@@ -186,7 +197,7 @@ const StegUI = {
   /** Stegdataen for steget man står på. */
   _steg() {
     const id = this.aktivt();
-    return (this.STEG[this._type] || []).find(s => s.id === id) || null;
+    return this.liste(this._type, this._app && this._app.anlegg()).find(s => s.id === id) || null;
   },
 
   /**
@@ -215,7 +226,7 @@ const StegUI = {
     }
     const aId = this._anleggId(app);
     const forrige = this._aktivt[aId];
-    const steg = forrige ? this.gyldig(type, forrige) : this.startsteg(type, this._harInnhold(t.anlegg));
+    const steg = forrige ? this.gyldig(type, forrige, t.anlegg) : this.startsteg(type, this._harInnhold(t.anlegg), t.anlegg);
     this._aktivt[aId] = steg;
     const besokt = this._besokt[aId] || (this._besokt[aId] = new Set());
     besokt.add(steg);
@@ -223,7 +234,7 @@ const StegUI = {
     rute.dataset.stegType = type;
     rute.dataset.stegAktiv = steg;
     linje.classList.remove('skjult');
-    const liste = this.STEG[type];
+    const liste = this.liste(type, t.anlegg);
     linje.innerHTML = '';
     liste.forEach((s, i) => {
       const k = document.createElement('button');
@@ -333,7 +344,8 @@ const StegUI = {
     this._app = app;
     if (!this._type) this._type = this.typeAv(this._tilstand(app));
     if (!this._type) return;
-    const steg = this.gyldig(this._type, id);
+    const anl = app.anlegg ? app.anlegg() : null;
+    const steg = this.gyldig(this._type, id, anl);
     const aId = this._anleggId(app);
     if (typeof Kart !== 'undefined' && Kart.modus !== 'rediger') Kart.settModus('rediger');
     /* Utsnitt til stikning har sin egen tilstand – dra-i-kartet av og et
@@ -341,7 +353,7 @@ const StegUI = {
     if (typeof StikkutsnittUI !== 'undefined' && StikkutsnittUI._aktiv) StikkutsnittUI.avbryt();
     this._aktivt[aId] = steg;
     (this._besokt[aId] || (this._besokt[aId] = new Set())).add(steg);
-    const s = this.STEG[this._type].find(x => x.id === steg);
+    const s = this.liste(this._type, anl).find(x => x.id === steg);
     if (s && s.fane) {
       const f = document.querySelector(`.fane[data-fane="${s.fane}"]`);
       if (f && !f.classList.contains('skjult')) app.visFane(s.fane);

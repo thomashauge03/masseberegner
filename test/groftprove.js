@@ -888,6 +888,15 @@ console.log('\n8. Grøftefeltene i prosjektfila');
   const Q = Prosjektform.klargjor({ navn: 'h', aktivt: 'r1', anlegg: [{ id: 'r1', type: 'ror', ror: { punkter: [] } }] });
   paastand('et gammelt røranlegg får grøftemal og tomme justeringer', Q.anlegg[0].mal.groft.helning === 1
     && Q.anlegg[0].ror.groft.strekninger.length === 0 && Q.anlegg[0].ror.groft.sammen.length === 0);
+  /* «REGN GRØFT» AV: bare ledningsnettet. Et gammelt anlegg har grøft som
+     før, og bare `true` slår den av – ikke «ja», ikke 1. */
+  paastand('et gammelt røranlegg regner grøft', !('utenGroft' in Q.anlegg[0].ror));
+  const U = Prosjektform.klargjor({ navn: 'u', aktivt: 'r1', anlegg: [{ id: 'r1', type: 'ror',
+    ror: { punkter: [], utenGroft: true, groft: { strekninger: [{ fra: 'a', til: 'b', fjell: 0.5 }], sammen: [] } } }] });
+  paastand('grøfta kan slås av, og justeringene blir liggende', U.anlegg[0].ror.utenGroft === true
+    && U.anlegg[0].ror.groft.strekninger.length === 1);
+  const V = Prosjektform.klargjor({ navn: 'v', aktivt: 'r1', anlegg: [{ id: 'r1', type: 'ror', ror: { punkter: [], utenGroft: 'ja' } }] });
+  paastand('bare true slår grøfta av', !('utenGroft' in V.anlegg[0].ror), JSON.stringify(V.anlegg[0].ror.utenGroft));
   const S = Prosjektform.klargjor({ navn: 'k', aktivt: 'r1', anlegg: [{ id: 'r1', type: 'ror', ror: { punkter: [],
     groft: { strekninger: [{ fra: 'a', til: 'b', avstiving: 'kasse', kassebredde: '1,5' },
       { fra: 'a', til: 'c', avstiving: 'spunt', kassebredde: 2 }, { fra: 'b', til: 'c', avstiving: 'murer', kassebredde: 1 },

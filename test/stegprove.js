@@ -60,6 +60,17 @@ paastand('et veg-steg blir ikke stående på rør', StegUI.gyldig('ror', 'hoyder
 paastand('et steg som finnes, står', StegUI.gyldig('veg', 'hoyder') === 'hoyder');
 paastand('ingen steg gir første steg', StegUI.gyldig('tomt', undefined) === 'tomt');
 
+console.log('3b. Uten grøft – bare ledningsnettet');
+const utenG = { type: 'ror', ror: { utenGroft: true } };
+const medG = { type: 'ror', ror: {} };
+const lid = (type, a) => StegUI.liste(type, a).map(s => s.id).join(',');
+paastand('rør uten grøft hopper over Grøft', lid('ror', utenG) === 'hent,rett,rapport', lid('ror', utenG));
+paastand('rør med grøft har alle fire', lid('ror', medG) === 'hent,rett,groft,rapport', lid('ror', medG));
+paastand('tegnede rør uten grøft hopper over Grøft', lid('rorplan', { type: 'ror', ror: { plan: {}, utenGroft: true } }) === 'trase,kummer,rapport');
+paastand('en veg har ingen grøft å slå av', lid('veg', { type: 'veg' }) === 'linje,hoyder,mal,masser,rapport');
+paastand('står man i Grøft når den slås av, havner man i første steg', StegUI.gyldig('ror', 'groft', utenG) === 'hent');
+paastand('uten anlegg gjelder hele lista', lid('ror', null) === 'hent,rett,groft,rapport');
+
 console.log('4. Merkene i index.html');
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 const alle = new Set(['alltid']);

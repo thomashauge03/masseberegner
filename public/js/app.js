@@ -1713,7 +1713,9 @@ const App = {
     const makin = !!(aktivt && aktivt.ror && aktivt.ror.makin);
     bytt('verktoyRorImport', ror && !plan && !makin);
     bytt('verktoyRorMakin', ror && !plan && makin);
-    for (const id of ['verktoyGroftStrekning', 'verktoyGroftSammen']) bytt(id, ror && !skisse);
+    // grøfteverktøyene: ikke for en skisse, og ikke når grøfta er slått av
+    const utenGroft = !!(this.anlegg() && this.anlegg().ror && this.anlegg().ror.utenGroft);
+    for (const id of ['verktoyGroftStrekning', 'verktoyGroftSammen']) bytt(id, ror && !skisse && !utenGroft);
     for (const id of ['verktoyTrase', 'verktoyTraseFil']) bytt(id, plan);
     for (const id of ['verktoyKum', 'verktoySnu']) bytt(id, plan && !skisse);
     // oversiktskartet: for innmålte og tegnede rør – det tegner alle røranleggene
@@ -4326,7 +4328,13 @@ const App = {
       this.P.mal.groft, r.groft, fm.punkter, fm.rekkevidde, this._terrengnokkel, lastet, this.sone, this.P.faktorer,
       // bare kummene i planmalen: knappen og toleransene for avviket skal ikke regne grøfta på nytt
       bakkefaktor, kummer, r.plan ? this.P.mal.plan.kum : null]);
-    if (groftNokkel !== this._groftNokkel || !this._groftResultat) {
+    /* «REGN GRØFT» AV: bare ledningsnettet. Grøfta regnes ikke i det hele
+       tatt – alt som leser `resultat.groft`, tåler at den mangler, slik det
+       gjør for en rørskisse. */
+    if (r.utenGroft) {
+      this._groftResultat = null;
+      this._groftNokkel = null;
+    } else if (groftNokkel !== this._groftNokkel || !this._groftResultat) {
       this._groftResultat = Groft.beregn({
         linjer: bygg.linjer, koder: r.koder, mal: this.P.mal.groft, justering: r.groft,
         terrengZ, fjellSondert: (x, y) => fm.sondert(x, y), faktorer: this.P.faktorer, bakkefaktor,

@@ -2713,7 +2713,8 @@ const Kart = {
     }
     /* Grøftejusteringene: strekningene som et bredt bånd over røret, og de
        sammenslåtte rørene med en stiplet strek mellom punktene som ble klikket. */
-    const just = r.groft || Groft.nyGroft();
+    // med grøfta slått av tegnes ikke justeringene heller – de venter til den slås på
+    const just = (!r.utenGroft && r.groft) || Groft.nyGroft();
     for (const st of just.strekninger) {
       for (const l of bygg.linjer) {
         const ia = l.punkter.findIndex(p => p.id === st.fra), ib = l.punkter.findIndex(p => p.id === st.til);

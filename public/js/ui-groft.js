@@ -79,7 +79,19 @@ const GroftUI = {
     const m = Groft.malFor(app.P.mal.groft, null, null);
     const felt = (id, navn, verdi, enhet, steg, maks) => `<div class="rorinnstilling"><label for="${id}">${navn}</label>`
       + `<input id="${id}" class="minitall" type="number" min="0" max="${maks}" step="${steg}" value="${verdi}"> ${enhet}</div>`;
+    /* «REGN GRØFT» AV – BARE LEDNINGSNETTET. Da regnes ingen grøft, og det
+       eneste som står her, er det som sier det og knappen som slår den på.
+       Målene og justeringene blir liggende til den slås på igjen. */
+    if (r && r.utenGroft) {
+      return '<h3>Grøft</h3><div class="groftav"><p class="notis">Grøfta er slått av for dette anlegget – '
+        + 'bare ledningsnettet regnes: rørene, lengdene og overdekningen.</p>'
+        + '<button id="groftPaa" class="knapp bred" type="button" title="Regn grøft og masser for rørene igjen">'
+        + '⊓ Slå på grøft</button></div>';
+    }
     let ut = '<h3>Grøft</h3>'
+      + '<button id="groftAv" class="knapp bred" type="button" title="Bare ledningsnettet: rørene, lengdene og '
+      + 'overdekningen – ingen grøft og ingen gravemasser. Målene under blir liggende.">'
+      + 'Slå av grøft – bare ledningsnettet</button>'
       + felt('groftBunntillegg', 'Arbeidsrom på hver side av røret', m.bunntillegg, 'm', 0.05, 2)
       + felt('groftFundament', 'Fundament under røret', m.fundament, 'm', 0.05, 1)
       + felt('groftOmfylling', 'Omfylling over røret', m.omfylling, 'm', 0.05, 2)
@@ -155,6 +167,18 @@ const GroftUI = {
       };
     }
     const r = app.P.ror;
+    // grøfta av og på – en knapp som kan angres, og ingen høyder endres
+    const settAv = av => {
+      app.merk(av ? 'slo av grøfta' : 'slo på grøfta');
+      if (av) r.utenGroft = true; else delete r.utenGroft;
+      app.visAnleggsvelger();
+      app.tegnAlt();
+      app.planlegg(30);
+      app.status(av ? 'Grøfta er slått av – bare ledningsnettet regnes' : 'Grøfta regnes igjen');
+    };
+    const av = rot.querySelector('#groftAv'), paa = rot.querySelector('#groftPaa');
+    if (av) av.onclick = () => settAv(true);
+    if (paa) paa.onclick = () => settAv(false);
     for (const knapp of rot.querySelectorAll('[data-groftendre]')) {
       knapp.onclick = () => this.dialog(r.groft.strekninger[+knapp.dataset.groftendre], +knapp.dataset.groftendre);
     }
