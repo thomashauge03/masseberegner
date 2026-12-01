@@ -294,6 +294,9 @@ function _rettRorfelt(a, R) {
         : Object.prototype.hasOwnProperty.call(R.FARGER, tolket.system) ? tolket.system : 'p6';
     }
     k.vis = k.vis !== false;
+    // typen i eksporten: en kjent type, eller '' – mangler den, gjelder det koden sier (Ror.punkttypeAv)
+    if (k.punkttype !== undefined && !(k.punkttype === '' || (typeof k.punkttype === 'string'
+      && Object.prototype.hasOwnProperty.call(R.PUNKTTYPER, k.punkttype)))) delete k.punkttype;
   }
   /* Sammenslåtte koder (kode → kode) og par brukeren har sagt «ikke samme
      rør» om – se Ror.forslagSammen. Bare tekst; en kode som peker på seg

@@ -994,6 +994,8 @@ const RorUI = {
     const valg = (verdi, liste) => liste.map(([v, t]) =>
       `<option value="${escapeAttr(v)}"${v === verdi ? ' selected' : ''}>${escapeHtml(t)}</option>`).join('');
     const farger = Object.entries(Ror.FARGER);
+    // hva et punkt er i SOSI-fila og den andre eksporten – «Ikke i eksporten» for fastmerker og slikt
+    const typer = [['', 'Ikke i eksporten']].concat(Object.entries(Ror.PUNKTTYPER).map(([v, t]) => [v, t.navn]));
     const rader = Object.keys(koder).map((kode, i) => {
       const k = koder[kode];
       const id = 'rk' + i;
@@ -1009,6 +1011,10 @@ const RorUI = {
           <select id="${id}c" class="minivalg" data-felt="farge">${valg(k.farge, farger)}</select></td>
         <td><label class="sr-only" for="${id}v">Ta med ${escapeHtml(kode)}</label>
           <input id="${id}v" type="checkbox" data-felt="vis"${k.vis !== false ? ' checked' : ''}></td>
+        <td>${k.form === 'punkt'
+          ? `<label class="sr-only" for="${id}t">Type i eksporten</label>
+            <select id="${id}t" class="minivalg" data-felt="punkttype">${valg(Ror.punkttypeAv(k, kode), typer)}</select>`
+          : '<span class="notis">ledning</span>'}</td>
       </tr>`;
     }).join('');
     /* «MARKER ALLE» OG «FJERN ALLE». Skulle man bare ha to rør av tjue, måtte
@@ -1020,6 +1026,7 @@ const RorUI = {
       : '';
     return `${valg2}<table class="rorkoder"><thead><tr><th scope="col">Kode</th><th scope="col">${escapeHtml(enhet)}</th>
       <th scope="col">Tegnes som</th><th scope="col">⌀ mm</th><th scope="col">Farge</th><th scope="col">Med</th>
+      <th scope="col" title="Hva punktet er i SOSI-fila og den andre eksporten">I eksporten</th>
       </tr></thead><tbody>${rader}</tbody></table>`;
   },
 
@@ -1035,6 +1042,8 @@ const RorUI = {
       k.dim = Ror.dimensjon(f('dim').value);       // samme grense som når prosjektet åpnes
       k.farge = f('farge').value;
       k.vis = f('vis').checked;
+      // bare punktene har typen i tabellen – en ledning beholder den den hadde
+      if (f('punkttype')) k.punkttype = f('punkttype').value;
       ut[kode] = k;
     }
     return ut;

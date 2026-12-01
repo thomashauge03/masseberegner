@@ -421,6 +421,91 @@ console.log('\n8. Rørskissen – strekene i 2D');
   paastand('det som mangler: bare at det er en skisse', RorEksport.mangler(skapp, skres)[0].startsWith('Rørskisse'));
 }
 
+console.log('\nKummer, pumpestasjoner og andre målte punkt i eksporten');
+{
+  /* Et innmålt anlegg: en vannledning og punkt på den. Fila er i UTM 32, og
+     regnesonen er den samme. Tallene har tre desimaler, som fra maskinen. */
+  const Pr = require(js('prosjektform.js'));
+  const pkt = (id, nr, kode, x, y, z) => ({ id, nr, kode, o: X0 + x, n: Y0 + y, z });
+  const punkterIn = [0, 10, 20, 30].map((x, i) => pkt('v' + i, i + 1, 'vann 110', x, 0, 100 + i * 0.1))
+    .concat([pkt('k1', 10, 'kum 1000', 10, 0.2, 101.234), pkt('ps', 11, 'pumpestasjon', 30, 2, 100.5),
+      pkt('pst', 12, 'PST 2', 40, 2, 100.6), pkt('ve', 13, 'stengeventil 110', 20, 0.1, 100.12),
+      pkt('fm', 14, 'PKT', 5, 5, 99), pkt('av', 15, 'kum 1000', 25, 0.1, 100.2), pkt('sk', 16, 'hydrant', 15, 1, 100.3)]);
+  paastand('typen fra koden', Ror.punkttype('kum 1000') === 'kum' && Ror.punkttype('pumpestasjon') === 'pumpestasjon'
+    && Ror.punkttype('PST 2') === 'pumpestasjon' && Ror.punkttype('pumpekum') === 'pumpestasjon'
+    && Ror.punkttype('stengeventil 110') === 'ventil' && Ror.punkttype('brannventil') === 'hydrant'
+    && Ror.punkttype('el muffe 110 vann') === 'muffe' && Ror.punkttype('45 grader bend 110') === 'bend'
+    && Ror.punkttype('anboring 32') === 'anboring' && Ror.punkttype('sandfang') === 'sluk' && Ror.punkttype('PKT') === ''
+    && Ror.punkttype('vann 110') === '' && Ror.punkttype('fastmerke') === '');
+  paastand('pumpestasjon og sluk tegnes som punkt – pumpeledning er et rør', Ror.tolkKode('pumpestasjon').form === 'punkt'
+    && Ror.tolkKode('sluk 150 ov').form === 'punkt' && Ror.tolkKode('pumpeledning 63 sp').form === 'linje');
+  const r = Object.assign(Ror.nyRor(), { punkter: punkterIn });
+  r.koder = Ror.koderFra(punkterIn, {});
+  paastand('kodetabellen får typen fra koden', r.koder['kum 1000'].punkttype === 'kum' && r.koder.PKT.punkttype === '');
+  r.retting.av.push('av');
+  r.koder.hydrant.vis = false;
+  const app = { P: { navn: 'Prøve', ror: r }, sone: 32 };
+  const lag = () => {
+    const bygg = Ror.byggLinjer(r, { maksAvstand: 25 }, p => ({ x: p.o, y: p.n }));
+    return { type: 'ror', sone: 32, bygg, linjer: bygg.linjer, profiler: new Map(), kummer: [], bakkefaktor: 1 };
+  };
+  let ires = lag();
+  const pk = RorEksport.punktobjekter(app, ires);
+  paastand('med: kum, pumpestasjonene og ventilen – ikke PKT, ikke det slåtte av, ikke den skjulte koden',
+    pk.map(q => q.id).sort().join(',') === 'k1,ps,pst,ve', pk.map(q => q.id).join(','));
+  const sos = RorEksport.sosi(app, ires);
+  paastand('SOSI: kummen er et .PUNKT med objekttype, koden som navn og tallene i mm',
+    /\.PUNKT \d+:\r\n\.\.OBJTYPE Kum\r\n\.\.NAVN "kum 1000"\r\n\.\.NØH\r\n6500000200 500010000 101234\r\n/.test(sos), sos.slice(-400));
+  paastand('SOSI: pumpestasjonene som Pumpestasjon', (sos.match(/\.\.OBJTYPE Pumpestasjon/g) || []).length === 2);
+  paastand('SOSI: ventilen som Ventil', /\.\.OBJTYPE Ventil\r\n\.\.NAVN "stengeventil 110"/.test(sos));
+  paastand('SOSI: ingen diameter eller annet programmet har antatt på punktene', !/DIAMETER|HØYDEREF|ANLEGG/.test(sos));
+  paastand('SOSI: ledningen står fortsatt', /\.\.OBJTYPE Rørledning/.test(sos));
+  const ider = (sos.match(/^\.(KURVE|PUNKT) (\d+):/gm) || []).map(s => +s.match(/\d+/)[0]);
+  paastand('SOSI: hvert objekt har sin egen id', new Set(ider).size === ider.length && ider.length === 5, ider.join(','));
+  const kof = RorEksport.kof(app, ires);
+  paastand('KOF: punktene med kort kode og målt høyde', /P1\s+KUM\s+6500000\.200\s+500010\.000\s+101\.234/.test(kof)
+    && /PUMPEST/.test(kof), kof);
+  paastand('KOF: hodet sier hva hvert punkt er', /P1 = kum 1000 \(Kum\)/.test(kof));
+  const lx = RorEksport.landxml(app, ires);
+  paastand('LandXML: CgPoint med koden og typen', /<CgPoints name="Punkt">/.test(lx)
+    && /<CgPoint name="P1" code="kum 1000" desc="Kum">6500000\.2000 500010\.0000 101\.2340<\/CgPoint>/.test(lx));
+  const dxf = RorEksport.dxf(app, ires);
+  paastand('DXF: punkt på lag per type, med koden som tekst', /\nPOINT\r?\n8\r?\nPUNKT_KUM\r?\n/.test(dxf) && /\nkum 1000\r?\n/.test(dxf));
+  const gj = RorEksport.geojson(app, ires);
+  const gk = gj.features.find(f => f.properties.kode === 'kum 1000');
+  paastand('GeoJSON: punktet med type, kode og høyde', gk && gk.properties.punkttype === 'Kum' && gk.properties.hoyde === 101.234
+    && gk.geometry.type === 'Point');
+  // brukeren retter typen i kodetabellen: PKT er en kum, ventilen skal ikke med
+  r.koder.PKT.punkttype = 'kum';
+  r.koder['stengeventil 110'].punkttype = '';
+  ires = lag();
+  paastand('kodetabellen vinner over det koden sier', RorEksport.punktobjekter(app, ires).map(q => q.id).sort().join(',') === 'fm,k1,ps,pst');
+  // et punkt gitt nytt navn følger den nye koden
+  Ror.giNavn(r, ['fm'], 'kum 600');
+  ires = lag();
+  const fm = RorEksport.punktobjekter(app, ires).find(q => q.id === 'fm');
+  paastand('«Gi navn» på et punkt: ny kode og typen den sier', fm && fm.kode === 'kum 600' && fm.objtype === 'Kum');
+  // et anlegg med bare punkt kan også tas ut
+  const bare = Object.assign(Ror.nyRor(), { punkter: [pkt('k9', 1, 'kum', 0, 0, 10)] });
+  bare.koder = Ror.koderFra(bare.punkter, {});
+  const bapp = { P: { navn: 'Bare kum', ror: bare }, sone: 32 };
+  const bb = Ror.byggLinjer(bare, { maksAvstand: 25 }, p => ({ x: p.o, y: p.n }));
+  const bres = { type: 'ror', sone: 32, bygg: bb, linjer: bb.linjer, profiler: new Map(), kummer: [], bakkefaktor: 1 };
+  let feilBare = '';
+  try { RorEksport.sosi(bapp, bres); RorEksport.kof(bapp, bres); RorEksport.landxml(bapp, bres); RorEksport.dxf(bapp, bres); }
+  catch (e) { feilBare = e.message; }
+  paastand('bare kummer, ingen rør: fila skrives', !feilBare, feilBare);
+  // et tegnet anlegg har ingen målte punkt
+  paastand('tegnet anlegg: ingen målte punkt', RorEksport.punktobjekter(app, Object.assign({}, ires, { plan: true })).length === 0);
+  // prosjektfila: en ukjent type fjernes, '' og en kjent står
+  const P = Pr.klargjor({ navn: 'p', aktivt: 'r1', anlegg: [{ id: 'r1', type: 'ror', ror: { punkter: punkterIn,
+    koder: { 'kum 1000': { form: 'punkt', punkttype: 'kum' }, PKT: { form: 'punkt', punkttype: '' }, x: { form: 'punkt', punkttype: 'tull' } } } }] });
+  const kk = P.anlegg[0].ror.koder;
+  paastand('prosjektfila: kjent type og «ikke i eksporten» står, ukjent fjernes',
+    kk['kum 1000'].punkttype === 'kum' && kk.PKT.punkttype === '' && !('punkttype' in kk.x));
+  paastand('uten typen i tabellen gjelder det koden sier', Ror.punkttypeAv({}, 'kum') === 'kum' && Ror.punkttypeAv(undefined, 'PKT') === '');
+}
+
 /* ---------------- sluttsum ---------------- */
 console.log(`\n${ok} tester ok, ${feil} feil`);
 process.exit(feil ? 1 : 0);

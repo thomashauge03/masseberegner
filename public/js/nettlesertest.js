@@ -202,7 +202,7 @@ const Nettlesertest = {
       'grensesnittbredder', 'panelhoder',
       'tomt', 'tomteksport', 'tomterydding', 'tomtsnittOverbygning',
       'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag', 'tegningLager', 'tegningPdf', 'tegningA', 'tegningB', 'tegningC',
-      'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn',
+      'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn', 'rorPunktEksport',
       'rorProfil', 'ror3d', 'rorRapport', 'rorPdf', 'rorForklaring',
       'groftBeregning', 'groftFane', 'groftKoder', 'groftVerktoy', 'groftKnutepunkt', 'groftProfil', 'groft3d',
       'groftRapport', 'groftAvstiving',
@@ -11634,6 +11634,55 @@ ${ov.join('\n')}
     } finally {
       const d = document.getElementById('dialog');
       if (d && !d.classList.contains('skjult')) document.getElementById('dialogLukk').click();
+      await this._rorTilbake(foer);
+    }
+  },
+
+  /**
+   * Kummer, pumpestasjoner og andre målte punkt kommer med i SOSI-fila som
+   * `.PUNKT` med typen fra kodetabellen – og typen kan rettes der.
+   */
+  async rorPunktEksport() {
+    const foer = JSON.stringify(App.P);
+    try {
+      App.P = App.nyttProsjekt();
+      const o = Geo.tilUtm(58.1412, 7.0705, 32);
+      let nr = 0;
+      const p = (kode, x, y, z) => `<CgPoint name="pe-${++nr}" surveyOrder="${nr}" code="${kode}">`
+        + `${(o.y + y).toFixed(3)} ${(o.x + x).toFixed(3)} ${z.toFixed(3)}</CgPoint>`;
+      const rader = [0, 10, 20, 30, 40].map(x => p('vann 110', x, 0, 20)).concat([p('kum 1000', 10, 0.3, 21.25),
+        p('pumpestasjon', 40, 3, 20.5), p('PKT', 5, 6, 19)]);
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2" date="2026-09-01">
+<Units><Metric linearUnit="meter"/></Units><Application name="Xsite Manage"/>
+<CgPoints name="Default">
+${rader.join('\n')}
+</CgPoints></LandXML>`;
+      await RorUI.importerTekst(xml, 'asbuilts_Punkt.xml', {}, { sone: 32, maal: 'nytt' });
+      await this.ventPaBeregning(30000);
+      RorUI.vis();
+      const velg = kode => document.querySelector(`#rorKoder tr[data-kode="${kode}"] [data-felt="punkttype"]`);
+      this.sjekk('kodetabellen har typen for punktene: kum og pumpestasjon foreslått, PKT ikke med',
+        !!velg('kum 1000') && velg('kum 1000').value === 'kum' && velg('pumpestasjon').value === 'pumpestasjon'
+        && velg('PKT').value === '', [velg('kum 1000'), velg('pumpestasjon'), velg('PKT')].map(v => v && v.value).join(','));
+      this.sjekk('  en ledning har ingen type å velge', !velg('vann 110'));
+      let sos = RorEksport.sosi(App, App.resultat);
+      this.sjekk('SOSI: kummen og pumpestasjonen som .PUNKT', /\.\.OBJTYPE Kum\r\n\.\.NAVN "kum 1000"/.test(sos)
+        && /\.\.OBJTYPE Pumpestasjon\r\n\.\.NAVN "pumpestasjon"/.test(sos) && !/"PKT"/.test(sos));
+      const mm = v => String(Math.round(v * 1000));
+      this.sjekk('  med tallene slik de ble målt, i mm', sos.includes(`${mm(o.y + 0.3)} ${mm(o.x + 10)} 21250`));
+      // brukeren sier at PKT er en kum
+      const v = velg('PKT');
+      v.value = 'kum';
+      v.dispatchEvent(new Event('change', { bubbles: true }));
+      await this.ventPaBeregning(30000);
+      this.sjekk('kodetabellen husker typen', App.P.ror.koder.PKT.punkttype === 'kum');
+      sos = RorEksport.sosi(App, App.resultat);
+      this.sjekk('  og PKT er en kum i SOSI-fila', (sos.match(/\.\.OBJTYPE Kum/g) || []).length === 2 && /"PKT"/.test(sos));
+      await App.angre();
+      await this.vent(300);
+      this.sjekk('angre tar typen tilbake', App.P.ror.koder.PKT.punkttype === '');
+    } finally {
       await this._rorTilbake(foer);
     }
   },

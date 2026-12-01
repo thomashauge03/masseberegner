@@ -19,6 +19,7 @@ const RorEksport = (() => {
   const _eks = () => (typeof Eksport !== 'undefined' ? Eksport : require('./eksport.js'));
   const _rp = () => (typeof RorPlan !== 'undefined' ? RorPlan : require('./rorplan.js'));
   const _geo = () => (typeof Geo !== 'undefined' ? Geo : require('./geo.js'));
+  const _ror = () => (typeof Ror !== 'undefined' ? Ror : require('./ror.js'));
 
   /** Avstanden i planet fra starten av linja til hvert punkt – samme som planen bruker. */
   const stasjonering = xy => _rp().stasjonering(xy);
@@ -339,6 +340,34 @@ const RorEksport = (() => {
     };
   }
 
+  /**
+   * DE MÅLTE PUNKTENE – kummer, pumpestasjoner, ventiler, hydranter … – som
+   * skal med i eksporten fra et innmålt anlegg: punktene `byggLinjer` har som
+   * objekter (koden tegnes som punkt og er med, punktet er ikke slått av), med
+   * en type i kodetabellen (`Ror.punkttypeAv`). «Ikke i eksporten» utelates.
+   * Et tegnet anlegg og en skisse har ingen målte punkt.
+   *
+   * @returns {Array<{nr, id, kode, type, objtype, kof, o, n, x, y, z}>}
+   *   o/n slik punktet står i fila (SOSI), x/y i regnesonen (de andre)
+   */
+  function punktobjekter(app, res) {
+    const r = app.P.ror;
+    if (!r || res.plan || res.skisse || r.plan || !res.bygg) return [];
+    const R = _ror(), koder = r.koder || {};
+    const tilXY = R.lagTilXY(r.sone, res.sone || app.sone);
+    const ut = [];
+    for (const p of res.bygg.objekter || []) {
+      if (!Number.isFinite(p.z)) continue;
+      const kode = R.kanonisk(r, p.kode);
+      const type = R.punkttypeAv(koder[kode] || koder[p.kode], kode);
+      if (!type) continue;
+      const t = R.PUNKTTYPER[type], q = tilXY(p);
+      ut.push({ nr: ut.length + 1, id: p.id, kode: p.kode, type, objtype: t.objtype, kof: t.kof,
+        o: p.o, n: p.n, x: q.x, y: q.y, z: p.z });
+    }
+    return ut;
+  }
+
   /** «1 = SP 160PE (selvfall, Ø160)» – det rørnumrene i en KOF-fil betyr. Ø, ikke ⌀: instrumentene kjenner ikke ⌀. */
   function beskriv(p) {
     const del = [];
@@ -347,7 +376,10 @@ const RorEksport = (() => {
     return `${p.nr} = ${p.kode}${del.length ? ' (' + del.join(', ') + ')' : ''}`
       + (p.D > 0 ? '' : ' – uten dimensjon: bare topp rør');
   }
-  function kofMerknader(d) { return d.map(beskriv); }
+  /** Rørene, og så hva hvert målt punkt er: «P1 = kum 1000 (Kum)» – KOF har bare åtte tegn til koden. */
+  function kofMerknader(d, pk = []) {
+    return d.map(beskriv).concat(pk.map(q => `P${q.nr} = ${q.kode} (${q.objtype})`));
+  }
 
   /**
    * Koordinatlinjene, uten hode. Navnet er `<rørnr>-<løpenr><B|T|G>` – kort
@@ -370,6 +402,8 @@ const RorEksport = (() => {
       rader.push(E.kofPunkt(navner(nr + 'B'), 'KUMBUNN', km.y, km.x, km.bunnlop));
       if (Number.isFinite(km.terreng)) rader.push(E.kofPunkt(navner(nr + 'T'), 'KUMTOPP', km.y, km.x, km.terreng));
     }
+    // de målte punktene med høyden de ble målt med – hva hvert er, står i hodet (kofMerknader)
+    for (const q of punktobjekter(app, res)) rader.push(E.kofPunkt(navner('P' + q.nr), q.kof, q.y, q.x, q.z));
     return rader;
   }
   function kof(app, res) {
@@ -379,8 +413,9 @@ const RorEksport = (() => {
       if (!kropp.length) throw new Error('Ingen rør å skrive');
       return E.kofHode(app, skisseMerknader(app, res)).concat(kropp).join('\r\n') + '\r\n';
     }
-    if (!d.length) throw new Error('Ingen rør å skrive');
-    const rader = E.kofHode(app, kofMerknader(d).concat(mangler(app, res, d)));
+    const pk = punktobjekter(app, res);
+    if (!d.length && !pk.length) throw new Error('Ingen rør å skrive');
+    const rader = E.kofHode(app, kofMerknader(d, pk).concat(mangler(app, res, d)));
     for (const r of kofKropp(app, res, E.kofNavner(), d)) rader.push(r);
     return rader.join('\r\n') + '\r\n';
   }
@@ -418,6 +453,10 @@ const RorEksport = (() => {
         punkt.push(`    <CgPoint name="${E.xml(pre + km.id)} lokk" code="KUMTOPP">${nez({ x: km.x, y: km.y, z: km.terreng })}</CgPoint>`);
       }
     }
+    // de målte punktene: koden fra innmålingen, og hva punktet er i desc
+    for (const q of punktobjekter(app, res)) {
+      punkt.push(`    <CgPoint name="${E.xml(pre + 'P' + q.nr)}" code="${E.xml(q.kode)}" desc="${E.xml(q.objtype)}">${nez(q)}</CgPoint>`);
+    }
     return { linjer, punkter: punkt };
   }
   /** En XML-kommentar per merknad – `--` er ikke lov inne i en kommentar. */
@@ -425,10 +464,10 @@ const RorEksport = (() => {
 
   function landxml(app, res) {
     const E = _eks(), d = landxmlDeler(app, res);
-    if (!d.linjer.length) throw new Error('Ingen rør å skrive');
+    if (!d.linjer.length && !d.punkter.length) throw new Error('Ingen rør å skrive');
     return E.landxmlDokument(app, xmlKommentarer(mangler(app, res))
-      + `  <PlanFeatures name="${E.xml(app.P.navn)}">\n${d.linjer.join('\n')}\n  </PlanFeatures>`
-      + (d.punkter.length ? `\n  <CgPoints name="Kummer">\n${d.punkter.join('\n')}\n  </CgPoints>` : ''));
+      + (d.linjer.length ? `  <PlanFeatures name="${E.xml(app.P.navn)}">\n${d.linjer.join('\n')}\n  </PlanFeatures>` : '')
+      + (d.punkter.length ? `${d.linjer.length ? '\n' : ''}  <CgPoints name="${res.plan ? 'Kummer' : 'Punkt'}">\n${d.punkter.join('\n')}\n  </CgPoints>` : ''));
   }
 
   /**
@@ -501,6 +540,14 @@ const RorEksport = (() => {
       if (anleggsnavn) rader.push('..ANLEGG ' + E.sosiTekst(anleggsnavn));
       rader.push('..NØH', `${cm(km.y)} ${cm(km.x)} ${cm(km.bunnlop)}`);
     }
+    /* DE MÅLTE PUNKTENE – kummer, pumpestasjoner, ventiler … Som ledningene:
+       bare det som kom inn med fila – typen fra kodetabellen, koden som navn,
+       og tallene slik de ble målt, i fila sin sone. */
+    for (const q of innmalt ? punktobjekter(app, res) : []) {
+      omr({ x: q.o, y: q.n });
+      rader.push(`.PUNKT ${id++}:`, '..OBJTYPE ' + q.objtype, '..NAVN ' + E.sosiTekst(q.kode),
+        '..NØH', `${cm(q.n)} ${cm(q.o)} ${cm(q.z)}`);
+    }
     if (!Number.isFinite(minN)) throw new Error('Ingen rør å skrive');
     return { rader, omr: { minN, maksN, minO, maksO }, niva: 2, nesteId: id, enhet, sone: sosiSone(app, res) };
   }
@@ -562,6 +609,15 @@ const RorEksport = (() => {
       par(10, (km.x + r).toFixed(4)); par(20, km.y.toFixed(4)); par(30, km.bunnlop.toFixed(4));
       par(40, '0.5'); par(1, `${km.id} BL ${km.bunnlop.toFixed(2)}`);
     }
+    // de målte punktene: et punkt i målt høyde og koden ved siden av, på et lag per type
+    for (const q of punktobjekter(app, res)) {
+      const lag = lagpre + 'PUNKT_' + q.kof;
+      par(0, 'POINT'); par(8, lag); par(62, 7);
+      par(10, q.x.toFixed(4)); par(20, q.y.toFixed(4)); par(30, q.z.toFixed(4));
+      par(0, 'TEXT'); par(8, lag); par(62, 7);
+      par(10, (q.x + 0.3).toFixed(4)); par(20, q.y.toFixed(4)); par(30, q.z.toFixed(4));
+      par(40, '0.3'); par(1, q.kode);
+    }
     return ut;
   }
   /** DXF-kommentarer: gruppekode 999, som alle lesere hopper over. */
@@ -574,7 +630,7 @@ const RorEksport = (() => {
       if (!kropp.length) throw new Error('Ingen rør å skrive');
       return _eks().dxfDokument(dxfKommentarer(skisseMerknader(app, res)).concat(kropp));
     }
-    if (!d.length) throw new Error('Ingen rør å skrive');
+    if (!d.length && !punktobjekter(app, res).length) throw new Error('Ingen rør å skrive');
     return _eks().dxfDokument(dxfKommentarer(mangler(app, res, d)).concat(dxfKropp(app, res, '', d)));
   }
 
@@ -600,10 +656,14 @@ const RorEksport = (() => {
         terreng: tall(km.terreng, 3), dybde_m: tall(km.terreng - km.bunnlop, 2), hoydereferanse: 'NN2000' },
         geometry: { type: 'Point', coordinates: ll(km) } });
     }
+    for (const q of punktobjekter(app, res)) {
+      f.push({ type: 'Feature', properties: { type: 'punkt', punkttype: q.objtype, kode: q.kode, hoyde: tall(q.z, 3),
+        hoydereferanse: 'NN2000' }, geometry: { type: 'Point', coordinates: ll(q) } });
+    }
     return { type: 'FeatureCollection', features: f };
   }
 
-  return { STIKK, stasjonering, ved, kumNr, punkter, mangler, csvTekst, stikningRader, masseRader,
+  return { STIKK, stasjonering, ved, kumNr, punkter, punktobjekter, mangler, csvTekst, stikningRader, masseRader,
     skisseLinjer, skisseKofKode, skisseMerknader,
     kofMerknader, kofKropp, kof, landxmlDeler, landxml, xmlKommentarer, sosiDeler, sosi, sosiKommentarer, sosiMerknader,
     sosiSone, dxfKropp, dxf, dxfKommentarer, geojson };

@@ -1329,7 +1329,8 @@ Lengdene er langs bakken i kartet.</p>
         return res.skisse.length ? { ok: true, form: 'ror', skisse: true }
           : { ok: false, grunn: 'Ingen streker å ta med – tegn en trase med «✎ Ny trase» i kartet.' };
       }
-      return res.linjer.length
+      // et innmålt anlegg med bare kummer eller pumpestasjoner har også noe å ta med
+      return res.linjer.length || RorEksport.punktobjekter(app, res).length
         ? { ok: true, form: 'ror' }
         : { ok: false, grunn: 'Ingen rør å ta med – sjekk kodene og største avstand i Rør-fanen.' };
     }
@@ -2240,7 +2241,7 @@ ${tatt.map(x => x.bit.html).join('\n')}`;
           if (ror) {
             const d = RorEksport.punkter(a2, res);
             const rader = RorEksport.kofKropp(a2, res, b => navner(pre + b), d);
-            return rader.length ? { rader, merknader: RorEksport.kofMerknader(d), merke, anleggsnavn } : null;
+            return rader.length ? { rader, merknader: RorEksport.kofMerknader(d, RorEksport.punktobjekter(a2, res)), merke, anleggsnavn } : null;
           }
           const d = tomt ? Eksport.tomtpunkter(a2, res) : null;
           const rader = tomt
@@ -2333,7 +2334,8 @@ ${tatt.map(x => x.bit.html).join('\n')}`;
         if (lin.length) {
           kropp.push(`  <PlanFeatures name="Massekalk">\n${lin.join('\n')}\n  </PlanFeatures>`);
         }
-        if (pkt.length) kropp.push(`  <CgPoints name="Kummer">\n${pkt.join('\n')}\n  </CgPoints>`);
+        // kummene fra de tegnede anleggene og de målte punktene (kummer, pumpestasjoner …) fra de innmålte
+        if (pkt.length) kropp.push(`  <CgPoints name="Punkt">\n${pkt.join('\n')}\n  </CgPoints>`);
         innhold = Eksport.landxmlDokument(hode, RorEksport.xmlKommentarer(notater) + kropp.join('\n'));
       } else if (format === 'sosi') {
         const rader = Eksport.sosiHode(hode, sosiOmr, sosiNiva, sosiEnhet).concat(RorEksport.sosiKommentarer(notater));

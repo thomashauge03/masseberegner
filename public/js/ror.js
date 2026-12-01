@@ -547,10 +547,12 @@ const Ror = (() => {
   /* Ord som gjør en kode til et PUNKT – noe som står på røret, ikke røret selv. */
   const _PUNKTORD = new Set(['MUFFE', 'ANBORING', 'ANNBORING', 'KUM', 'STAKEKUM', 'STAGEKUM',
     'SPYLEKUM', 'GREN', 'BEND', 'BØY', 'BOY', 'ENDE', 'ENDELOKK', 'PROPP', 'KRYSS',
-    'OVERGANG', 'REDUKSJON', 'VENTIL', 'HYDRANT', 'SKJØT', 'SKJOT', 'PUNKT', 'PNT', 'PKT']);
+    'OVERGANG', 'REDUKSJON', 'VENTIL', 'HYDRANT', 'SKJØT', 'SKJOT', 'PUNKT', 'PNT', 'PKT',
+    // pumpestasjonen og sluket står på ledningen – «pumpeledning» og «pumpe» er rør, og er ikke med
+    'PUMPESTASJON', 'PST', 'PUMPEKUM', 'PUMPEHUS', 'SLUK', 'SANDFANG']);
   /* Sammensatte ord og skrivemåter fra maskinene: «sveisemuffe», «el muffe»,
      «andborring», «sveisskjøt». */
-  const _PUNKTENDING = /(MUFFE|SKJØT|SKJOT|SKJØYT|BORING|BORRING)$/;
+  const _PUNKTENDING = /(MUFFE|SKJØT|SKJOT|SKJØYT|BORING|BORRING|VENTIL|KUM)$/;
   const _erPunktord = w => _PUNKTORD.has(w) || _PUNKTENDING.test(w)
     || w === 'GRENRØR' || w === 'GRENROR' || w === 'ENDEPUNKT';
   const _SYSTEM = { SP: 'spill', VA: 'vann', VL: 'vann', OV: 'overvann', DR: 'drens', AF: 'felles', TR: 'kabel' };
@@ -604,6 +606,62 @@ const Ror = (() => {
     return { form: linje ? 'linje' : 'punkt', dim, materiale, system, variant };
   }
 
+  /* ---------------- punktene i eksporten ---------------- */
+
+  /**
+   * Typene et målt punkt kan ha i eksporten: navnet i kodetabellen, objekt-
+   * typen i SOSI, LandXML og GeoJSON, og koden i KOF (høyst åtte tegn).
+   * Katalogen er programmets egen, som for ledningene – skal fila følge en
+   * bestemt standard, er det her navnene endres.
+   */
+  const PUNKTTYPER = {
+    kum: { navn: 'Kum', objtype: 'Kum', kof: 'KUM' },
+    pumpestasjon: { navn: 'Pumpestasjon', objtype: 'Pumpestasjon', kof: 'PUMPEST' },
+    ventil: { navn: 'Ventil', objtype: 'Ventil', kof: 'VENTIL' },
+    hydrant: { navn: 'Hydrant', objtype: 'Hydrant', kof: 'HYDRANT' },
+    anboring: { navn: 'Anboring', objtype: 'Anboring', kof: 'ANBORING' },
+    muffe: { navn: 'Muffe/skjøt', objtype: 'Muffe', kof: 'MUFFE' },
+    bend: { navn: 'Bend', objtype: 'Bend', kof: 'BEND' },
+    gren: { navn: 'Grenrør/kryss', objtype: 'Grenrør', kof: 'GREN' },
+    endelokk: { navn: 'Endelokk/propp', objtype: 'Endelokk', kof: 'ENDELOKK' },
+    sluk: { navn: 'Sluk/sandfang', objtype: 'Sluk', kof: 'SLUK' },
+    overgang: { navn: 'Overgang', objtype: 'Overgang', kof: 'OVERGANG' }
+  };
+  /* Ordene som gir typen, i den rekkefølgen de vinner: «pumpekum» er en
+     pumpestasjon, ikke en kum, og «brannventil» er en hydrant. */
+  const _PUNKTTYPEORD = [
+    ['pumpestasjon', w => ['PUMPESTASJON', 'PST', 'PUMPEKUM', 'PUMPEHUS'].includes(w)],
+    ['hydrant', w => w === 'HYDRANT' || w === 'BRANNVENTIL' || w === 'BRANNKUM'],
+    ['sluk', w => ['SLUK', 'SANDFANG', 'SLUKRIST'].includes(w)],
+    ['kum', w => /KUM$/.test(w) || w === 'KUMLOKK'],
+    ['ventil', w => /VENTIL$/.test(w)],
+    ['anboring', w => /BOR+ING$/.test(w)],
+    ['gren', w => ['GREN', 'GRENRØR', 'GRENROR', 'KRYSS', 'T-RØR', 'T-ROR'].includes(w)],
+    ['bend', w => ['BEND', 'BØY', 'BOY'].includes(w)],
+    ['overgang', w => w === 'OVERGANG' || w === 'REDUKSJON'],
+    ['endelokk', w => ['ENDE', 'ENDELOKK', 'PROPP', 'ENDEPUNKT'].includes(w)],
+    ['muffe', w => /(MUFFE|SKJØT|SKJOT|SKJØYT)$/.test(w)]
+  ];
+
+  /**
+   * Typen koden selv sier – nøkkelen i `PUNKTTYPER`, eller '' når koden ikke
+   * sier hva punktet er («PKT», «fastmerke»). Et slikt punkt er ikke med i
+   * eksporten før brukeren velger en type i kodetabellen.
+   */
+  function punkttype(kode) {
+    const ord = String(kode || '').toUpperCase().replace(/_/g, ' ')
+      .replace(/(\d)([A-ZÆØÅ])/g, '$1 $2').replace(/([A-ZÆØÅ])(\d)/g, '$1 $2')
+      .split(/\s+/).filter(Boolean);
+    for (const [type, passer] of _PUNKTTYPEORD) if (ord.some(passer)) return type;
+    return '';
+  }
+
+  /** Typen punktene med denne koden har i eksporten: kodetabellens, ellers det koden sier. */
+  function punkttypeAv(k, kode) {
+    if (k && typeof k.punkttype === 'string' && (k.punkttype === '' || PUNKTTYPER[k.punkttype])) return k.punkttype;
+    return punkttype(kode);
+  }
+
   /* ---------------- fargene ---------------- */
 
   /* Fargene en kode kan få. Nøklene er navn på CSS-variabler (--ror-…), se
@@ -643,7 +701,7 @@ const Ror = (() => {
       if (linjekoder && linjekoder.has(p.kode)) t.form = 'linje';
       const farge = t.form === 'punkt' ? 'punkt' : (t.system || ledig());
       brukt.add(farge);
-      ut[p.kode] = Object.assign(t, { farge, vis: true });
+      ut[p.kode] = Object.assign(t, { farge, vis: true, punkttype: punkttype(p.kode) });
     }
     return ut;
   }
@@ -1652,6 +1710,8 @@ const Ror = (() => {
         if (t.dim) k.dim = t.dim;
         if (t.materiale) k.materiale = t.materiale;
         if (t.form === 'linje') k.form = 'linje';
+        // sier det nye navnet hva punktet er («kum»), er det typen i eksporten
+        if (punkttype(ny)) k.punkttype = punkttype(ny);
         ror.koder[ny] = k;
       }
       if (fra !== null && kanonisk(ror, fra) !== ny) ikkeSamme(ror, kanonisk(ror, fra), ny);
@@ -2055,7 +2115,8 @@ const Ror = (() => {
     kanonisk, forslagSammen, slaaSammenKoder, skillKode, ikkeSamme,
     lagTilXY, tilLatLon, erUtm, sjekkKoordinater, gjettSone, slaSammen, slaSammenAnlegg, byttPunkter, rensRetting, slaSammenFiler, dimensjon, hoppetOver, kildetekst, navnFraFil,
     korridor, profil, objekterLangs, objekterPaaLinjer, sammendrag, merknader, spenn,
-    nyRor, nyRetting, brukRetting, innmalt, giNavn, flyttTil, rettUt, nyPunktId, StandardRormal, FARGER
+    nyRor, nyRetting, brukRetting, innmalt, giNavn, flyttTil, rettUt, nyPunktId, StandardRormal, FARGER,
+    PUNKTTYPER, punkttype, punkttypeAv
   };
 })();
 
