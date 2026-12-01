@@ -193,7 +193,7 @@ const Nettlesertest = {
           i bakgrunnen og ville rotet i prosjektet under dem som kom etter. */
     /* `bare` er for den som jobber med én ting: `Nettlesertest.kjor(['rorKart'])`
        kjører de prøvene med samme oppsett og opprydding som hele runden. */
-    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'tegneLinje', 'profilverktoy', 'hoyder',
+    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'fellesLokalModus', 'tegneLinje', 'profilverktoy', 'hoyder',
       'veiklasser', 'tverrprofil', 'grenser', 'eksport', 'linjeredigering',
       'autolagring', 'overskriving', 'tverrsnittAvlesning', 'pdfrapport',
       'pdfavlesning', 'pdfLerret', 'rapport', 'paneler', 'flereAnlegg', 'tverrsnittEnsidig',
@@ -337,6 +337,23 @@ const Nettlesertest = {
     }
     this.sjekk('nettleseren kan pakke ut PDF', typeof DecompressionStream !== 'undefined');
     this.sjekk('fargene kommer fra stilarket', /^#|rgb/.test(Farger.skjaering));
+  },
+
+  /* ---------------- 2b. felles base av: alt som før ---------------- */
+  async fellesLokalModus() {
+    this.sjekk('uten konfig er Lager.felles null', Lager.felles === null);
+    let svar = null, feil = '';
+    try { svar = await Fellesbase.start(); } catch (e) { feil = e.message; }
+    this.sjekk('Fellesbase.start() svarer lokal', svar === 'lokal', feil || String(svar));
+    const side = document.getElementById('innlogging');
+    this.sjekk('ingen innloggingsside i lokal modus', !side || side.hidden || getComputedStyle(side).display === 'none');
+    const navn = '__test_felles_' + Date.now();
+    const data = { navn, anlegg: [], ip: [] };
+    await Lager.lagre(navn, data);
+    const a = await Lager._hent(navn), b = await Lager.hent(navn);
+    this.sjekk('Lager._hent og Lager.hent gir det samme i lokal modus',
+      !!a && JSON.stringify(a) === JSON.stringify(b));
+    await Lager.slett(navn);
   },
 
   /* ---------------- 2. lagring ---------------- */

@@ -18,6 +18,7 @@ const Lager = {
   BUTIKK: 'prosjekter',
   NOKKEL: 'massekalk:prosjekt:',
   TIDSGRENSE: 8000,
+  felles: null,             // satt av innloggingen når den felles basen er på (Fellesprosjekter)
 
   /**
    * Apner databasen. Blir den blokkert - for eksempel av et annet vindu
@@ -93,7 +94,9 @@ const Lager = {
    * hentet fra databasen som svarte pent at der var det ingenting. Brukeren
    * fikk «Lagret», og prosjektet kom aldri fram igjen.
    */
-  async liste() {
+  async liste() { return this.felles ? this.felles.liste() : this._liste(); },
+
+  async _liste() {
     let rader = null, dbSvarte = false;
     try { rader = await this._kjør('readonly', s => s.getAll()); dbSvarte = true; }
     catch (e) { rader = null; }
@@ -122,7 +125,9 @@ const Lager = {
    * ikke har prosjektet; den som kaller, avgjør hva som da er trygt.
    * Står lageret i reservemodus, er reservelageret svaret, og det er ingen feil.
    */
-  async hent(navn) {
+  async hent(navn) { return this.felles ? this.felles.hent(navn) : this._hent(navn); },
+
+  async _hent(navn) {
     let fraDb = null, dbFeil = null;
     try {
       const rad = await this._kjør('readonly', s => s.get(navn));
@@ -149,7 +154,9 @@ const Lager = {
    * @returns {Promise<{navn,endret,data,reserve:boolean}>} reserve er sant nar
    *   det bare ble lagret i localStorage, sa den som kaller kan si fra.
    */
-  async lagre(navn, data) {
+  async lagre(navn, data) { return this.felles ? this.felles.lagre(navn, data) : this._lagre(navn, data); },
+
+  async _lagre(navn, data) {
     const rad = { navn, endret: new Date().toISOString(), data };
     try {
       await this._kjør('readwrite', s => s.put(rad));
@@ -181,7 +188,9 @@ const Lager = {
    * prosjektet» – en spøkelsesrad man ikke blir kvitt uansett hvor mange
    * ganger man trykker Slett.
    */
-  async slett(navn) {
+  async slett(navn) { return this.felles ? this.felles.slett(navn) : this._slett(navn); },
+
+  async _slett(navn) {
     try { await this._kjør('readwrite', s => s.delete(navn)); }
     finally { try { localStorage.removeItem(this.NOKKEL + navn); } catch (e) { /* ingen reserve */ } }
   },
@@ -195,6 +204,7 @@ const Lager = {
    * saas det bare nar lageret svarte, og svarte at det var tomt.
    */
   async saFrø() {
+    if (this.felles) return this.liste();         // basen eier prosjektene; ingen demo å så
     const nå = await this.liste();
     if (nå.length) return nå;
     if (!this._dbSvarte) return nå;             // vi vet ikke om det er tomt
