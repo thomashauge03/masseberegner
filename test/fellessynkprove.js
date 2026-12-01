@@ -82,6 +82,16 @@ const lik = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   paastand('tolkFeil: 500 er nett', t({ status: 500 }) === 'nett' && t({ statusCode: '503' }) === 'nett' && t({ status: 0 }) === 'nett');
   paastand('tolkFeil: ukjent er annet', t(new Error('noe rart')) === 'annet' && t(null) === 'annet');
 
+  paastand('tolkFeil: PGRST301 JWT expired er innlogging', t({ code: 'PGRST301', message: 'JWT expired' }) === 'innlogging');
+  paastand('tolkFeil: refresh-token-feil er innlogging',
+    t({ code: 'refresh_token_not_found' }) === 'innlogging'
+    && t({ status: 400, message: 'Invalid Refresh Token: Refresh Token Not Found' }) === 'innlogging');
+  paastand('tolkFeil: Load failed og fetch failed i vanlige objekter er nett',
+    t({ message: 'Load failed' }) === 'nett' && t({ message: 'TypeError: fetch failed' }) === 'nett');
+  paastand('tolkFeil: 42501 med status 401 er tilgang', t({ code: '42501', status: 401, message: 'x' }) === 'tilgang');
+  const p4 = Fellessynk.planleggOpplasting([{ navn: 'Uten', nokkel: undefined }], [{ navn: 'Annet' }]);
+  paastand('opplasting: manglende nøkler hoppes ikke over', p4[0].handling === 'ny', JSON.stringify(p4));
+
   console.log(`\n${ok} ok, ${feil} feil`);
   process.exit(feil ? 1 : 0);
 })();

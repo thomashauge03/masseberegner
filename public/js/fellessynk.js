@@ -37,10 +37,11 @@ const Fellessynk = {
    * 'hopp' (samme innhold finnes alt), 'ny' (navnet er ledig) eller 'kopi' (nytt navn).
    */
   planleggOpplasting(lokale, fjern) {
-    const nokler = new Set((fjern || []).map(r => r.innholdsnokkel));
+    const harNokkel = k => k != null && k !== '';
+    const nokler = new Set((fjern || []).map(r => r.innholdsnokkel).filter(harNokkel));
     const brukt = new Set((fjern || []).map(r => r.navn));
     return (lokale || []).map(l => {
-      if (nokler.has(l.nokkel)) return { navn: l.navn, handling: 'hopp', nyttNavn: l.navn };
+      if (harNokkel(l.nokkel) && nokler.has(l.nokkel)) return { navn: l.navn, handling: 'hopp', nyttNavn: l.navn };
       if (!brukt.has(l.navn)) {
         brukt.add(l.navn);
         return { navn: l.navn, handling: 'ny', nyttNavn: l.navn };
@@ -83,8 +84,10 @@ const Fellessynk = {
     const melding = String(e.message || '');
     if (e.code === '42501' || /krever tilgang/i.test(melding)) return 'tilgang';
     const status = Number(e.status != null ? e.status : e.statusCode);
-    if (status === 401 || /invalid jwt|refresh_token/i.test(melding)) return 'innlogging';
-    if (e.name === 'AbortError' || e instanceof TypeError || /failed to fetch|networkerror/i.test(melding)) return 'nett';
+    if (status === 401 || /invalid jwt|jwt expired|refresh[ _]token/i.test(melding)
+        || /^PGRST30\d$/.test(String(e.code || '')) || String(e.code || '').startsWith('refresh_token')) return 'innlogging';
+    // instanceof TypeError fanger også våre egne programmeringsfeil
+    if (e.name === 'AbortError' || e instanceof TypeError || /failed to fetch|load failed|fetch failed|networkerror/i.test(melding)) return 'nett';
     if (e.status != null || e.statusCode != null) {
       if (status === 0 || status >= 500) return 'nett';
     }
