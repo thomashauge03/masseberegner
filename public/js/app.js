@@ -7930,23 +7930,37 @@ const App = {
     }
 
     this.P.navn = navn;
+    const bilde = this._lagringsbilde();
     try {
-      const rad = await Lager.lagre(this.P.navn, this.P, this._navnebytte(navn));
+      const rad = await Lager.lagre(navn, bilde.data, this._navnebytte(navn));
       // en annen har endret eller slettet det: ingenting er skrevet over, brukeren velger
       if (rad && rad.konflikt) { await this.losKonflikt(navn, rad.konflikt); return; }
-      this._lagretSom = JSON.stringify(this.P);
-      this._aapnetSom = this.P.navn;
+      this._lagretSom = bilde.tekst;
+      this._aapnetSom = navn;
       this.visLagretMerke();
       Innlogging.vedLagret(rad);
       this.status(rad && rad.reserve
-        ? `Lagret «${this.P.navn}» – men bare i nettleserens reservelager. Ta en eksport til fil.`
+        ? `Lagret «${navn}» – men bare i nettleserens reservelager. Ta en eksport til fil.`
         : rad && rad.ikkeSendt
-          ? `Lagret «${this.P.navn}» på maskinen – sendes til fellesbasen når nettet er tilbake`
-          : 'Lagret «' + this.P.navn + '»');
+          ? `Lagret «${navn}» på maskinen – sendes til fellesbasen når nettet er tilbake`
+          : 'Lagret «' + navn + '»');
     } catch (e) {
-      if (this._lagretLokaltForInnlogging(navn, e)) return;
+      if (this._lagretLokaltForInnlogging(navn, e, bilde.tekst)) return;
       this.status('Kunne ikke lagre: ' + e.message);
     }
+  },
+
+  /**
+   * Prosjektet slik det lagres, låst FØR lagringen går: teksten blir
+   * `_lagretSom` når lagringen er ferdig, og kopien er det som skrives.
+   * Her ble `_lagretSom` tatt ETTER svaret fra fellesbasen – endringer gjort
+   * mens lagringen var på nettet, ble regnet som lagret og aldri skrevet.
+   */
+  _lagringsbilde() {
+    const tekst = JSON.stringify(this.P);
+    let data;
+    try { data = structuredClone(this.P); } catch (e) { data = JSON.parse(tekst); }
+    return { tekst, data };
   },
 
   /** `{gammeltNavn}` når prosjektet har fått nytt navn – i fellesbasen er det et navnebytte. */
@@ -7958,11 +7972,12 @@ const App = {
    * Fellesbasen sa «tilgang» eller «innlogging». Raden ligger på maskinen
    * (den skrives før den sendes), så prosjektet regnes som lagret der – og
    * sendes når man er logget inn igjen. Gir `true` når feilen er tatt hånd om.
+   * `lagret` er teksten fra `_lagringsbilde()` tatt før lagringen gikk.
    */
-  _lagretLokaltForInnlogging(navn, e) {
+  _lagretLokaltForInnlogging(navn, e, lagret) {
     if (!Innlogging.vedFeil(e)) return false;
     if (Fellessynk.tolkFeil(e) === 'innlogging') {
-      this._lagretSom = JSON.stringify(this.P);
+      this._lagretSom = lagret;
       this._aapnetSom = navn;
       this.visLagretMerke();
     }
@@ -7982,33 +7997,38 @@ const App = {
     this._konfliktApen = navn;
     this._konfliktLukket = null;
     const felt = document.getElementById('prosjektnavn');
-    const bliKopi = svar => {
+    /* Det som lagres som kopi, låses når valget er tatt (`_lagringsbilde`). En endring
+       mens kopien sendes, er fortsatt ulagret etterpå. */
+    const bliKopi = (svar, bilde) => {
       this.P.navn = svar.navn;
       felt.value = svar.navn;
       this._aapnetSom = svar.navn;
-      this._lagretSom = JSON.stringify(this.P);
+      const lagret = JSON.parse(bilde.tekst);
+      lagret.navn = svar.navn;
+      this._lagretSom = JSON.stringify(lagret);
       this.visLagretMerke();
     };
     try {
       const valg = await Innlogging.konflikt(navn, k);
       const f = Lager.felles;
+      const bilde = this._lagringsbilde();
       if (valg === 'hent') {
         // min versjon legges til side først, så hentes deres
-        const kopi = await f.lagreSomNy(navn + ' (din kopi)', this.P);
+        const kopi = await f.lagreSomNy(navn + ' (din kopi)', bilde.data);
         await f.hentFraBasen(navn);
         this._lagretSom = JSON.stringify(this.P);   // ingenting ulagret: det ligger i kopien
         await this.apne(navn);
         this.status(`Hentet ${k.endret_av || 'den andres'} versjon av «${navn}». Din ligger som «${kopi.navn}».`);
       } else if (valg === 'kopi') {
-        const svar = await f.lagreSomNy(navn, this.P);
+        const svar = await f.lagreSomNy(navn, bilde.data);
         // originalen er deres, ikke en usendt konflikt. Uten nett: den hentes ved neste åpning.
         try { await f.hentFraBasen(navn); } catch (e) { if (Fellessynk.tolkFeil(e) !== 'nett') throw e; }
-        bliKopi(svar);
+        bliKopi(svar, bilde);
         this.status(`Lagret som «${svar.navn}» – «${navn}» er den andres versjon`);
       } else if (valg === 'gjenopprett') {
         await f.glemKonflikt(navn);
-        const svar = await f.lagreSomNy(navn, this.P);   // navnet er ledig etter myk sletting
-        bliKopi(svar);
+        const svar = await f.lagreSomNy(navn, bilde.data);   // navnet er ledig etter myk sletting
+        bliKopi(svar, bilde);
         this.status(`Gjenopprettet «${svar.navn}» med dine endringer`);
       } else {
         // autolagringen tar ikke dialogen opp igjen etter hver endring – det gjør Lagre
@@ -8079,9 +8099,21 @@ const App = {
   },
 
   /* Én autolagring om gangen: en ny som kommer mens den forrige sender, venter
-     på den i stedet for å sende det samme ved siden av. */
+     på den i stedet for å sende det samme ved siden av. Er noe endret mens den
+     forrige sendte, lagres det én gang til når den er ferdig – ellers ventet
+     endringen på neste tastetrykk, og på dårlig nett kunne det bli lenge. */
   autolagre() {
-    if (this._autolagrer) return this._autolagrer;
+    if (this._autolagrer) {
+      if (!this._autolagreIgjen) {
+        const forrige = this._autolagrer;
+        const igjen = forrige.then(() => {}, () => {}).then(() => {
+          if (this._autolagreIgjen === igjen) this._autolagreIgjen = null;
+          return this.harUlagret() ? this.autolagre() : undefined;
+        });
+        this._autolagreIgjen = igjen;
+      }
+      return this._autolagreIgjen;
+    }
     const p = this._autolagre();
     this._autolagrer = p;
     const ferdig = () => { if (this._autolagrer === p) this._autolagrer = null; };
@@ -8089,6 +8121,7 @@ const App = {
     return p;
   },
   _autolagrer: null,
+  _autolagreIgjen: null,
 
   async _autolagre() {
     if (this.autolagringPause > 0) return;
@@ -8129,11 +8162,12 @@ const App = {
       }
     }
 
+    this.P.navn = navn;
+    const bilde = this._lagringsbilde();
     try {
-      this.P.navn = navn;
-      const rad = await Lager.lagre(navn, this.P, this._navnebytte(navn));
+      const rad = await Lager.lagre(navn, bilde.data, this._navnebytte(navn));
       if (rad && rad.konflikt) { await this.losKonflikt(navn, rad.konflikt); return; }
-      this._lagretSom = JSON.stringify(this.P);
+      this._lagretSom = bilde.tekst;
       this._aapnetSom = navn;
       this.visLagretMerke();
       Innlogging.vedLagret(rad);
@@ -8143,7 +8177,7 @@ const App = {
         this.status(`Lagret «${navn}» på maskinen – sendes til fellesbasen når nettet er tilbake`);
       }
     } catch (e) {
-      if (this._lagretLokaltForInnlogging(navn, e)) return;
+      if (this._lagretLokaltForInnlogging(navn, e, bilde.tekst)) return;
       this.status('Klarte ikke lagre automatisk: ' + e.message);
     }
   },

@@ -409,8 +409,9 @@ const Innlogging = {
    */
   async _skrivApent(bruker) {
     const app = this.app;
+    const lagret = JSON.stringify(app.P);    // låst nå: en endring mens raden skrives, er fortsatt ulagret
     const navn = String(app.P.navn || '').trim() || 'Uten navn';
-    const data = JSON.parse(JSON.stringify(Object.assign({}, app.P, { navn })));
+    const data = Object.assign(JSON.parse(lagret), { navn });
     const nokkel = bruker.id + '\u0000' + navn;
     const forrige = await Fellesbuffer.hent(nokkel);
     const gammelt = app._aapnetSom && app._aapnetSom !== navn ? app._aapnetSom : null;
@@ -422,7 +423,7 @@ const Innlogging = {
       gammeltNavn: gammelt || (forrige ? forrige.gammeltNavn || null : null)
     });
     // det står nå på maskinen: ikke ulagret lenger
-    app._lagretSom = JSON.stringify(app.P);
+    app._lagretSom = lagret;
     app._aapnetSom = navn;
     if (app.visLagretMerke) app.visLagretMerke();
   },

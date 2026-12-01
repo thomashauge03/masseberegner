@@ -110,14 +110,15 @@ function lagFalskBase(lager, epost) {
   return b;
 }
 
-/** Buffer i et Map, med kopier inn og ut som IndexedDB. */
+/** Buffer i et Map, med kopier inn og ut som IndexedDB (structuredClone, som IndexedDB selv). */
 function lagMapBuffer() {
   const m = new Map();
+  const kopi = v => (v === undefined ? v : structuredClone(v));
   return {
     m,
-    async alle() { return [...m.values()].map(klon); },
-    async hent(nokkel) { return m.has(nokkel) ? klon(m.get(nokkel)) : null; },
-    async put(rad) { m.set(rad.nokkel, klon(rad)); },
+    async alle() { return [...m.values()].map(kopi); },
+    async hent(nokkel) { return m.has(nokkel) ? kopi(m.get(nokkel)) : null; },
+    async put(rad) { m.set(rad.nokkel, kopi(rad)); },
     async slett(nokkel) { m.delete(nokkel); }
   };
 }
