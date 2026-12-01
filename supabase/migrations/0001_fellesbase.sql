@@ -62,8 +62,8 @@ language sql stable security definer set search_path = public as $$
   )
 $$;
 
-revoke all on function public.bruker_epost() from public, anon;
-grant execute on function public.bruker_epost() to authenticated;
+-- Brukes bare inne i lagre_prosjekt og slett_prosjekt (security definer, som eier).
+revoke all on function public.bruker_epost() from public, anon, authenticated;
 
 -- Svaret når noen andre har vært der først. Alle felt kan være null.
 create function public.prosjekt_konflikt(p_levende public.prosjekter, p_slettet public.prosjekter)
@@ -174,8 +174,9 @@ revoke all on function public.slett_prosjekt(text, integer) from public, anon;
 grant execute on function public.slett_prosjekt(text, integer) to authenticated;
 
 -- ── Tegninger ──────────────────────────────────────────────────
+-- Finnes bøtta fra før (laget for hånd), gjøres den privat: tegningene er kundedata.
 insert into storage.buckets (id, name, public) values ('tegninger', 'tegninger', false)
-on conflict do nothing;
+on conflict (id) do update set public = false;
 
 create policy "tilgang leser tegninger" on storage.objects
   for select to authenticated using (bucket_id = 'tegninger' and public.har_tilgang());

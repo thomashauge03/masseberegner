@@ -55,3 +55,7 @@ alter table storage.objects enable row level security;
 
 grant usage on schema storage to anon, authenticated, service_role;
 grant select, insert, update, delete on storage.buckets, storage.objects to authenticated, service_role;
+
+-- Bøtta finnes fra før og er OFFENTLIG (laget for hånd i Studio, eller en
+-- tidligere kjøring): migrasjonen skal gjøre den privat, ikke la den stå.
+insert into storage.buckets (id, name, public) values ('tegninger', 'tegninger', true);

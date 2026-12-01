@@ -12,12 +12,24 @@ insert into public.brukere (bruker_id, epost) values
   ('00000000-0000-0000-0000-00000000000a', 'ola@hm.no'),
   ('00000000-0000-0000-0000-00000000000b', 'kari@hm.no');
 
--- Bøtta kommer fra migrasjonen
+-- Bøtta kommer fra migrasjonen – privat, også når den fantes og var offentlig (se stub.sql)
 do $$ begin
   if not exists (select 1 from storage.buckets where id = 'tegninger' and not public) then
     raise exception 'bøtta tegninger finnes ikke, eller er ikke privat';
   end if;
 end $$;
+
+-- bruker_epost brukes bare inne i lagre_prosjekt og slett_prosjekt (security definer)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$ begin
+  begin
+    perform public.bruker_epost();
+    raise exception 'authenticated får ikke kalle bruker_epost direkte';
+  exception when sqlstate '42501' then null;
+  end;
+end $$;
+reset role;
 
 -- ── Ola lagrer det første ──────────────────────────────────────
 set role authenticated;
