@@ -16,11 +16,68 @@ const Fellesbase = {
   SRI: 'sha384-qafw21c/iciq0VXsi9FzkfoQv5I/V0iqE4lSNcKXPnW9/UTJLnv5CcN4FHxVLnKg',
   KONFIG_NOKKEL: 'massekalk.fellesbase.konfig',
   BRUKER_NOKKEL: 'massekalk.fellesbase.sistebruker',
+  OKT_NOKKEL: 'massekalk.fellesbase.okt',      // økta til supabase-js (og -user, -code-verifier)
   TIDSGRENSE: 8000,          // ms; en hengende forbindelse skal ikke stoppe oppstarten
+  /* Hvert kall til basen har en frist, så en forbindelse som henger (dårlig
+     dekning) ikke holder lagringen igjen for alltid. 30 s for vanlige kall;
+     tegningene (Storage) får 2 min pluss 1 s per 50 kB, så en stor PDF på
+     svakt mobilnett rekker fram. Et kall som når fristen, er en nettfeil. */
+  NETTFRIST: 30000,
+  TEGNINGFRIST: 120000,
+  BYTE_PER_MS: 50,
   klient: null,
   _bruker: null,
 
   /* ---------------- hjelpere ---------------- */
+
+  /**
+   * Klienten, eller en nettfeil med vilje: uten nett ved oppstart er den aldri
+   * laget, og da skal kallene feile som nett (status 0), ikke som en TypeError.
+   */
+  _k() {
+    if (this.klient) return this.klient;
+    const e = new Error('Failed to fetch: fellesbasen er ikke nådd ennå (uten nett)');
+    e.status = 0;
+    throw e;
+  },
+
+  /** Frist i ms for ett kall. */
+  _frist(inn, init) {
+    const url = String((inn && inn.url) || inn || '');
+    if (!/\/storage\/v1\//.test(url)) return this.NETTFRIST;
+    const b = init && init.body;
+    const bytes = !b ? 0 : (b.byteLength != null ? b.byteLength : (b.size != null ? b.size : (typeof b === 'string' ? b.length : 0)));
+    return this.TEGNINGFRIST + Math.ceil(bytes / this.BYTE_PER_MS);
+  },
+
+  /**
+   * fetch med frist, til `createClient(…, {global: {fetch}})`. Når fristen går
+   * ut, avbrytes kallet med en AbortError som Fellessynk.tolkFeil kaller 'nett'
+   * – også etter at supabase-js har pakket den inn (meldingen sier «Failed to fetch»).
+   */
+  _fetchMedFrist() {
+    return (inn, init) => {
+      const valg = Object.assign({}, init);
+      const frist = this._frist(inn, valg);
+      const styring = new AbortController();
+      const ytre = valg.signal;
+      const videre = () => styring.abort(ytre.reason);
+      if (ytre) { if (ytre.aborted) videre(); else ytre.addEventListener('abort', videre, { once: true }); }
+      let utløpt = false;
+      const klokke = setTimeout(() => { utløpt = true; styring.abort(); }, frist);
+      valg.signal = styring.signal;
+      return Promise.resolve().then(() => fetch(inn, valg)).then(svar => {
+        clearTimeout(klokke);
+        return svar;
+      }, e => {
+        clearTimeout(klokke);
+        if (!utløpt) throw e;
+        const tid = new Error(`Failed to fetch: fellesbasen svarte ikke innen ${Math.round(frist / 1000)} s`);
+        tid.name = 'AbortError';
+        throw tid;
+      });
+    };
+  },
 
   _les(nokkel) {
     try { return JSON.parse(localStorage.getItem(nokkel)); } catch (e) { return null; }
@@ -98,7 +155,8 @@ const Fellesbase = {
     catch (e) { return sist ? 'uten-nett' : 'utlogget'; }
     if (!this.klient) {
       this.klient = supabase.createClient(k.supabaseUrl, k.anonNokkel, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: this.OKT_NOKKEL },
+        global: { fetch: this._fetchMedFrist() }
       });
     }
     let svar;
@@ -132,9 +190,15 @@ const Fellesbase = {
   async loggUt() {
     this._bruker = null;
     this._skriv(this.BRUKER_NOKKEL, null);   // ut er ut: en senere start uten nett skal ikke se ut som innlogget
-    if (!this.klient) return;
-    try { await this.klient.auth.signOut(); }
-    catch (e) { /* uten nett: økta ryddes lokalt uansett */ }
+    if (this.klient) {
+      try { await this.klient.auth.signOut(); }
+      catch (e) { /* uten nett: økta ryddes nedenfor */ }
+    }
+    /* signOut lar økta ligge når den ikke når basen med et utgått token (den
+       vil fornye først). Ut er ut: økta fjernes her, uansett hva signOut svarte. */
+    for (const n of [this.OKT_NOKKEL, this.OKT_NOKKEL + '-user', this.OKT_NOKKEL + '-code-verifier']) {
+      try { localStorage.removeItem(n); } catch (e) { /* ingen lagring */ }
+    }
   },
 
   /** {id, epost} fra økta, ellers sist kjente bruker. */
@@ -142,39 +206,44 @@ const Fellesbase = {
     return this._bruker || this._les(this.BRUKER_NOKKEL) || null;
   },
 
-  /** `false` bare når basen svarte `false`; alle feil kastes. */
+  /**
+   * `true`/`false` bare når basen svarte med en ekte boolsk verdi. Alt annet
+   * (null, tomt svar) er ikke et svar på tilgangen, og kastes som alle feil.
+   */
   async harTilgang() {
-    return (this._data(await this.klient.rpc('har_tilgang'))) === true;
+    const svar = this._data(await this._k().rpc('har_tilgang'));
+    if (svar === true || svar === false) return svar;
+    throw new Error('Uventet svar på tilgangen: ' + (svar === undefined ? 'tomt' : JSON.stringify(svar)));
   },
 
   /* ---------------- basegrensesnittet til Fellesprosjekter ---------------- */
 
   async liste() {
-    return this._data(await this.klient.from('prosjekter')
+    return this._data(await this._k().from('prosjekter')
       .select('navn,versjon,endret,endret_av,innholdsnokkel').is('slettet', null)) || [];
   },
 
   /** {data, versjon, endret, endret_av} eller null når prosjektet ikke finnes. */
   async hent(navn) {
-    return this._data(await this.klient.from('prosjekter')
+    return this._data(await this._k().from('prosjekter')
       .select('data,versjon,endret,endret_av').eq('navn', navn).is('slettet', null).maybeSingle()) || null;
   },
 
   async lagre(navn, data, forventetVersjon, innholdsnokkel) {
-    return this._data(await this.klient.rpc('lagre_prosjekt', {
+    return this._data(await this._k().rpc('lagre_prosjekt', {
       p_navn: navn, p_data: data, p_forventet_versjon: forventetVersjon, p_innholdsnokkel: innholdsnokkel
     }));
   },
 
   async slett(navn, forventetVersjon) {
-    return this._data(await this.klient.rpc('slett_prosjekt', {
+    return this._data(await this._k().rpc('slett_prosjekt', {
       p_navn: navn, p_forventet_versjon: forventetVersjon
     }));
   },
 
   /** Finnes tegningen fra før, er det ikke en feil. */
   async lastOppTegning(id, bytes) {
-    const { error } = await this.klient.storage.from('tegninger')
+    const { error } = await this._k().storage.from('tegninger')
       .upload(String(id), bytes, { contentType: 'application/pdf', upsert: false });
     if (!error) return;
     if (Number(error.status) === 409 || Number(error.statusCode) === 409 || /duplicate|already exists/i.test(error.message || '')) return;
@@ -183,7 +252,7 @@ const Fellesbase = {
 
   /** @returns {Promise<Uint8Array|null>} null bare når tegningen ikke finnes. */
   async hentTegning(id) {
-    const { data, error } = await this.klient.storage.from('tegninger').download(String(id));
+    const { data, error } = await this._k().storage.from('tegninger').download(String(id));
     if (error) {
       if (Number(error.status) === 404 || Number(error.statusCode) === 404 || /not found/i.test(error.message || '')) return null;
       throw this._feil(error);
