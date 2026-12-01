@@ -1723,7 +1723,10 @@ Lengdene er langs bakken i kartet.</p>
       this.lastNed(this.filnavn(endelse), innhold, type);
       this.eksportsvar('Eksporterte ' + this.filnavn(endelse)
         + ' (' + Math.round(innhold.length / 1024) + ' kB)');
-    }, format === 'sosi' ? RorEksport.sosiMerknader : RorEksport.mangler);
+    }, format === 'sosi'
+      // SOSI-fila fra et innmålt anlegg har bare innmålingen – det som ikke er med, sies i svaret
+      ? (a, r) => RorEksport.sosiMerknader(a, r).concat(r.plan ? [] : RorEksport.utelatt(a, r))
+      : RorEksport.mangler);
   },
 
   /** KOF-teksten for anlegget man står i – veg, tomt eller rør. */
@@ -2222,7 +2225,7 @@ ${tatt.map(x => x.bit.html).join('\n')}`;
          tallene kom inn (RorEksport.sosiSone) – også når det er det man står i. */
       let filsone = (format === 'sosi' ? RorEksport.sosiSone(app) : app.sone) || null;
       // det rørene ikke fikk med seg (uten høyder, uten grøft) – står i fila og i svaret
-      const notater = [];
+      const notater = [], bareSvar = [];
       const { tatt, hoppet } = await this.gjennomAlleAnlegg((a2, res, anl, i) => {
         const tomt = a2.erTomt(), ror = a2.erRor();
         const merke = this.anleggskode(i);
@@ -2236,6 +2239,8 @@ ${tatt.map(x => x.bit.html).join('\n')}`;
         }
         // SOSI-fila har bare innmålingen fra et innmålt anlegg – og sier da ingenting om gravebunnen
         if (ror) for (const m of (format === 'sosi' ? RorEksport.sosiMerknader : RorEksport.mangler)(a2, res)) notater.push(anleggsnavn + ': ' + m);
+        // i SOSI står det som ikke er med, bare i svaret – fila har bare innmålingen
+        if (ror && format === 'sosi' && !res.plan) for (const m of RorEksport.utelatt(a2, res)) bareSvar.push(anleggsnavn + ': ' + m);
         if (somKof) {
           const pre = merke;
           if (ror) {
@@ -2355,7 +2360,7 @@ ${tatt.map(x => x.bit.html).join('\n')}`;
       const fil = this.filnavn('_alle' + endelse);
       this.lastNed(fil, innhold, mime);
       this.samlesvar(navn, fil, Math.round(innhold.length / 1024), tatt, hoppet);
-      if (notater.length) this.eksportsvar(this._sistSvar + ' · ' + notater.join(' · '), true);
+      if (notater.length || bareSvar.length) this.eksportsvar(this._sistSvar + ' · ' + notater.concat(bareSvar).join(' · '), true);
     } catch (e) {
       console.error('Samleeksport «' + format + '» feilet', e);
       this.eksportsvar('Samleeksporten feilet: ' + e.message, true);

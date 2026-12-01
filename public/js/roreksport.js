@@ -20,6 +20,10 @@ const RorEksport = (() => {
   const _rp = () => (typeof RorPlan !== 'undefined' ? RorPlan : require('./rorplan.js'));
   const _geo = () => (typeof Geo !== 'undefined' ? Geo : require('./geo.js'));
   const _ror = () => (typeof Ror !== 'undefined' ? Ror : require('./ror.js'));
+  /* Systemet i kodetabellen som ledningstype i SOSI – programmets egen katalog,
+     som objekttypene (se Ror.PUNKTTYPER). */
+  const LEDNINGSTYPER = { vann: 'Vann', spill: 'Spillvann', overvann: 'Overvann', drens: 'Drens',
+    kabel: 'Kabelrør', felles: 'Felles avløp' };
 
   /** Avstanden i planet fra starten av linja til hvert punkt – samme som planen bruker. */
   const stasjonering = xy => _rp().stasjonering(xy);
@@ -131,6 +135,46 @@ const RorEksport = (() => {
     if (res.groft && res.groft.manglerTerreng > 0.5) {
       ut.push(`Terrengdata mangler for ${Math.round(res.groft.manglerTerreng)} m² av grøfta – gravebunnen er brutt der`);
     }
+    return ut.concat(utelatt(app, res));
+  }
+
+  /**
+   * DE MÅLTE PUNKTENE SOM IKKE ER MED – fra et innmålt anlegg. Fila og svaret
+   * etter eksporten skal si det: et punkt med en kode programmet ikke vet hva
+   * er, en kode der «Med» ikke er krysset av, et rørpunkt som står alene, og
+   * punkt som er slått av. Før falt de stille ut, og fila så komplett ut.
+   * En linje per slags, med kodene og antallet.
+   */
+  function utelatt(app, res) {
+    const r = app.P.ror;
+    if (!r || res.plan || res.skisse || r.plan || !res.bygg) return [];
+    const R = _ror(), koder = r.koder || {};
+    const telle = (liste, kode) => liste.set(kode, (liste.get(kode) || 0) + 1);
+    const utenType = new Map(), skjult = new Map(), alene = new Map();
+    for (const p of res.bygg.objekter || []) {
+      const kode = R.kanonisk(r, p.kode);
+      if (!R.punkttypeAv(koder[kode] || koder[p.kode], kode)) telle(utenType, p.kode);
+    }
+    for (const p of res.bygg.enslige || []) telle(alene, p.kode);
+    const av = new Set((r.retting && r.retting.av) || []);
+    for (const p of r.punkter || []) {
+      const kode = R.kanonisk(r, p.kode);
+      const k = koder[kode] || koder[p.kode];
+      if (!av.has(p.id) && k && k.vis === false) telle(skjult, p.kode);
+    }
+    const sum = m => [...m.values()].reduce((a, b) => a + b, 0);
+    const liste = m => {
+      const deler = [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, n]) => `«${k}» ${n}`);
+      return deler.slice(0, 6).join(', ') + (deler.length > 6 ? ` og ${deler.length - 6} koder til` : '');
+    };
+    const ut = [];
+    if (utenType.size) {
+      ut.push(`Ikke med: ${sum(utenType)} punkt uten type (${liste(utenType)}) – velg hva de er under «I eksporten» i Koder-fanen`);
+    }
+    if (skjult.size) ut.push(`Ikke med: ${sum(skjult)} punkt med koder som ikke er krysset av for «Med» (${liste(skjult)})`);
+    if (alene.size) ut.push(`Ikke med: ${sum(alene)} rørpunkt som står alene og ikke er i noe rør (${liste(alene)})`);
+    const avN = (r.punkter || []).filter(p => av.has(p.id)).length;
+    if (avN) ut.push(`Ikke med: ${avN} punkt som er slått av`);
     return ut;
   }
 
@@ -479,9 +523,11 @@ const RorEksport = (() => {
    * står i fila, og koden som navn – og ikke noe programmet har regnet eller
    * antatt: ingen bunn innvendig (den kommer av dimensjonen), ingen gravebunn
    * og ingen merknad om terrenget (de kommer av Kartverkets terreng), og heller
-   * ingen diameter (tolket ut av koden), høydereferanse (antatt) eller
-   * anleggsnavn. Det er innmålingen som leveres videre i SOSI; bunnen og
-   * gravebunnen er planlegging, og står i KOF, LandXML og DXF.
+   * ingen høydereferanse (antatt) eller anleggsnavn. Det er innmålingen som
+   * leveres videre i SOSI; bunnen og gravebunnen er planlegging, og står i
+   * KOF, LandXML og DXF. Unntaket er hva slags ledning det er – ledningstypen,
+   * diameteren og materialet fra kodetabellen, som brukeren har sett over:
+   * uten dem kan ikke mottakeren skille vann fra spillvann.
    *
    * OG I SONEN FILA HADDE. Programmet regner i sonen lengdegraden gir, og en
    * fil i UTM 32 fra et sted øst for 12° Ø ble regnet om til UTM 33 – da sto
@@ -518,10 +564,15 @@ const RorEksport = (() => {
       if (noh.length < 2) return;
       pts.forEach(omr);
       rader.push(`.KURVE ${id++}:`, '..OBJTYPE ' + objtype, '..NAVN ' + E.sosiTekst(p.kode));
-      // det innmålte har bare det fila hadde: koden og punktene
+      /* HVA SLAGS LEDNING: systemet, dimensjonen og materialet slik
+         kodetabellen sier – det brukeren har sett over og kan rette. Uten dem
+         måtte mottakeren tolke navnet for å skille vann fra spillvann. */
+      if (LEDNINGSTYPER[p.k.system]) rader.push('..LEDNINGSTYPE ' + E.sosiTekst(LEDNINGSTYPER[p.k.system]));
+      if (p.k.dim > 0) rader.push('..DIAMETER ' + Math.round(p.k.dim));
+      if (p.k.materiale) rader.push('..MATERIALE ' + E.sosiTekst(p.k.materiale));
+      // ellers har det innmålte bare det fila hadde: koden og punktene
       if (!innmalt) {
         rader.push('..HØYDEREF ' + E.sosiTekst(hoyde));
-        if (p.k.dim > 0) rader.push('..DIAMETER ' + Math.round(p.k.dim));
         if (anleggsnavn) rader.push('..ANLEGG ' + E.sosiTekst(anleggsnavn));
       }
       rader.push('..NØH');
@@ -644,7 +695,8 @@ const RorEksport = (() => {
     for (const p of punkter(app, res)) {
       const pr = res.profiler && res.profiler.get(p.linje.id);
       const b = p.linjer.bunn;
-      f.push({ type: 'Feature', properties: { type: 'ror', nr: p.nr, kode: p.kode, dim_mm: p.k.dim || null,
+      f.push({ type: 'Feature', properties: { type: 'ror', nr: p.nr, kode: p.kode,
+        ledningstype: LEDNINGSTYPER[p.k.system] || null, materiale: p.k.materiale || null, dim_mm: p.k.dim || null,
         lengde_m: tall(p.lengde * bf, 2), regel: p.linje.plan ? p.linje.plan.regel : null,
         bunn_start: b.length ? tall(b[0].z, 3) : null, bunn_slutt: b.length ? tall(b[b.length - 1].z, 3) : null,
         min_overdekning_m: pr ? tall(pr.minOverdekning, 2) : null, maks_overdekning_m: pr ? tall(pr.maksOverdekning, 2) : null,
@@ -663,7 +715,7 @@ const RorEksport = (() => {
     return { type: 'FeatureCollection', features: f };
   }
 
-  return { STIKK, stasjonering, ved, kumNr, punkter, punktobjekter, mangler, csvTekst, stikningRader, masseRader,
+  return { STIKK, stasjonering, ved, kumNr, punkter, punktobjekter, mangler, utelatt, LEDNINGSTYPER, csvTekst, stikningRader, masseRader,
     skisseLinjer, skisseKofKode, skisseMerknader,
     kofMerknader, kofKropp, kof, landxmlDeler, landxml, xmlKommentarer, sosiDeler, sosi, sosiKommentarer, sosiMerknader,
     sosiSone, dxfKropp, dxf, dxfKommentarer, geojson };

@@ -166,14 +166,16 @@ console.log('\n4b. SOSI for innmålte rør: bare det som kom inn med fila');
   paastand('  ingen bunn innvendig, ingen grøftebunn, ingen kummer', !sos.includes('bunn innvendig') && !sos.includes('Grøftebunn')
     && telle(/^\.PUNKT /gm) === 0);
   /* BARE DET SOM KOM INN MED FILA: punktene i millimeter, som i innmålingen,
-     og koden. Ingen diameter (tolket ut av koden), høydereferanse (antatt),
-     anleggsnavn eller merknad – heller ikke om de enslige punktene. */
+     og koden – og hva slags ledning det er etter kodetabellen. Ingen
+     høydereferanse (antatt), anleggsnavn eller merknad – heller ikke om de
+     enslige punktene. */
   const rader = sos.split('\r\n'), i = rader.indexOf('..NØH');
   paastand('  koordinatene og høydene fra fila, i millimeter', rader.slice(i + 1, i + 4).join(' | ')
     === [`${(Y0 + 5) * 1000} ${X0 * 1000} 8123`, `${(Y0 + 5) * 1000} ${(X0 + 20) * 1000} 8041`, `${(Y0 + 5) * 1000} ${(X0 + 40) * 1000} 7987`].join(' | ')
     && rader.includes('...ENHET 0.001'), rader.slice(i + 1, i + 4).join(' | '));
   const kurven = rader.slice(rader.findIndex(r => r.startsWith('.KURVE')), i);
-  paastand('  kurven har bare objekttypen og koden', JSON.stringify(kurven) === JSON.stringify(['.KURVE 1:', '..OBJTYPE Rørledning', '..NAVN "SP 160PE"']),
+  paastand('  kurven har objekttypen, koden og hva slags ledning etter kodetabellen', JSON.stringify(kurven) === JSON.stringify(['.KURVE 1:',
+    '..OBJTYPE Rørledning', '..NAVN "SP 160PE"', '..LEDNINGSTYPE "Spillvann"', '..DIAMETER 160', '..MATERIALE "PE"']),
     JSON.stringify(kurven));
   paastand('  og fila ingen merknader', !/^!/m.test(sos) && RorEksport.sosiMerknader(app, rM).length === 0,
     sos.split('\r\n').filter(r => r.startsWith('!')).join(' | '));
@@ -458,8 +460,28 @@ console.log('\nKummer, pumpestasjoner og andre målte punkt i eksporten');
     /\.PUNKT \d+:\r\n\.\.OBJTYPE Kum\r\n\.\.NAVN "kum 1000"\r\n\.\.NØH\r\n6500000200 500010000 101234\r\n/.test(sos), sos.slice(-400));
   paastand('SOSI: pumpestasjonene som Pumpestasjon', (sos.match(/\.\.OBJTYPE Pumpestasjon/g) || []).length === 2);
   paastand('SOSI: ventilen som Ventil', /\.\.OBJTYPE Ventil\r\n\.\.NAVN "stengeventil 110"/.test(sos));
-  paastand('SOSI: ingen diameter eller annet programmet har antatt på punktene', !/DIAMETER|HØYDEREF|ANLEGG/.test(sos));
-  paastand('SOSI: ledningen står fortsatt', /\.\.OBJTYPE Rørledning/.test(sos));
+  const punktdel = sos.slice(sos.indexOf('.PUNKT'));
+  paastand('SOSI: ingen diameter eller annet programmet har antatt på punktene', !/DIAMETER|HØYDEREF|ANLEGG/.test(punktdel));
+  paastand('SOSI: ledningen står, som vann ⌀110', /\.\.OBJTYPE Rørledning\r\n\.\.NAVN "vann 110"\r\n\.\.LEDNINGSTYPE "Vann"\r\n\.\.DIAMETER 110\r\n\.\.NØH/.test(sos));
+  paastand('SOSI: ingen høydereferanse eller anleggsnavn på den innmålte ledningen', !/HØYDEREF|ANLEGG/.test(sos));
+  // en kode brukeren har rettet i kodetabellen, er det som står i fila
+  r.koder['vann 110'].system = 'overvann';
+  r.koder['vann 110'].dim = 125;
+  const rettet = RorEksport.sosi(app, lag());
+  paastand('SOSI: ledningstypen og diameteren er kodetabellens', /\.\.LEDNINGSTYPE "Overvann"\r\n\.\.DIAMETER 125/.test(rettet));
+  r.koder['vann 110'].system = 'vann';
+  r.koder['vann 110'].dim = 110;
+  const gl = RorEksport.geojson(app, ires).features.find(f => f.properties.type === 'ror');
+  paastand('GeoJSON: ledningstypen på røret', gl && gl.properties.ledningstype === 'Vann' && gl.properties.dim_mm === 110);
+  /* DET SOM IKKE ER MED: PKT uten type, den slåtte av kummen og hydranten
+     som ikke er «Med». KOF-hodet sier det; SOSI-fila har bare innmålingen. */
+  const ute = RorEksport.utelatt(app, ires);
+  paastand('utelatt: punkt uten type, med koden', ute.some(m => /1 punkt uten type \(«PKT» 1\)/.test(m)), ute.join(' | '));
+  paastand('utelatt: koden som ikke er «Med»', ute.some(m => /1 punkt med koder som ikke er krysset av for «Med» \(«hydrant» 1\)/.test(m)));
+  paastand('utelatt: punktet som er slått av', ute.some(m => /1 punkt som er slått av/.test(m)));
+  paastand('utelatt: står i KOF-hodet', /punkt uten type/.test(RorEksport.kof(app, ires)));
+  paastand('utelatt: ikke i SOSI-fila', !/^!/m.test(sos));
+  paastand('utelatt: ingenting for et tegnet anlegg', RorEksport.utelatt(app, Object.assign({}, ires, { plan: true })).length === 0);
   const ider = (sos.match(/^\.(KURVE|PUNKT) (\d+):/gm) || []).map(s => +s.match(/\d+/)[0]);
   paastand('SOSI: hvert objekt har sin egen id', new Set(ider).size === ider.length && ider.length === 5, ider.join(','));
   const kof = RorEksport.kof(app, ires);

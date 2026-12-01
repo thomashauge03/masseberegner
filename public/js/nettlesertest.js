@@ -11671,6 +11671,18 @@ ${rader.join('\n')}
         && /\.\.OBJTYPE Pumpestasjon\r\n\.\.NAVN "pumpestasjon"/.test(sos) && !/"PKT"/.test(sos));
       const mm = v => String(Math.round(v * 1000));
       this.sjekk('  med tallene slik de ble målt, i mm', sos.includes(`${mm(o.y + 0.3)} ${mm(o.x + 10)} 21250`));
+      this.sjekk('  ledningen sier at den er vann ⌀110', /\.\.NAVN "vann 110"\r\n\.\.LEDNINGSTYPE "Vann"\r\n\.\.DIAMETER 110/.test(sos));
+      // med knappen: fila lastes ned, og svaret sier at PKT ikke er med
+      const gammelNed = Rapport.lastNed;
+      let fil = null;
+      try {
+        Rapport.lastNed = (navn, innhold) => { fil = String(innhold); };
+        Rapport.eksporter('sosi');
+      } finally { Rapport.lastNed = gammelNed; }
+      const svar = document.getElementById('eksportsvar').textContent;
+      this.sjekk('SOSI med knappen: fila kommer, og svaret sier hva som ikke er med', !!fil && /\.\.OBJTYPE Kum/.test(fil)
+        && /1 punkt uten type \(«PKT» 1\)/.test(svar), svar.slice(0, 160));
+      this.sjekk('  men selve SOSI-fila har ingen merknad', !!fil && !/^!/m.test(fil));
       // brukeren sier at PKT er en kum
       const v = velg('PKT');
       v.value = 'kum';
@@ -13123,13 +13135,14 @@ ${rader.join('\n')}
           && lag.every(l => l.length <= 31), lag.filter(l => l.length > 31).join(', ') || [...new Set(lag)].slice(0, 6).join(', '));
         this.sjekk('SOSI-samlefila har rørledningene fra begge', /\.\.ANLEGG "Planlagte rør"/.test(inn('.sos'))
           && (inn('.sos').match(/^\.\.OBJTYPE Rørledning$/gm) || []).length > 4);
-        /* Det innmålte står i millimeter, som i innmålingsfila, og med bare koden og punktene – så hele fila
-           står i millimeter. Kurvene uten høydereferanse er de innmålte. */
+        /* Det innmålte står i millimeter, som i innmålingsfila, og med koden, punktene og hva slags ledning
+           kodetabellen sier – så hele fila står i millimeter. Kurvene uten høydereferanse er de innmålte. */
         const sosRader = inn('.sos').split('\r\n'), kurver = [];
         sosRader.forEach((r, i) => { if (r.startsWith('.KURVE')) kurver.push(sosRader.slice(i + 1, sosRader.indexOf('..NØH', i))); });
         const innmalte = kurver.filter(k => !k.some(r => r.startsWith('..HØYDEREF')));
-        this.sjekk('  i millimeter, og de innmålte med bare objekttypen og koden', sosRader.includes('...ENHET 0.001') && innmalte.length > 0
-          && innmalte.every(k => k.length === 2 && k[0] === '..OBJTYPE Rørledning' && k[1].startsWith('..NAVN ')),
+        this.sjekk('  i millimeter, og de innmålte med objekttypen, koden og ledningstypen – ikke anlegget', sosRader.includes('...ENHET 0.001') && innmalte.length > 0
+          && innmalte.every(k => k[0] === '..OBJTYPE Rørledning' && k[1].startsWith('..NAVN ')
+            && k.slice(2).every(r => /^\.\.(LEDNINGSTYPE|DIAMETER|MATERIALE) /.test(r))),
         JSON.stringify(innmalte.slice(0, 2)));
       });
     } finally {
