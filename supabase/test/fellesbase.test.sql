@@ -205,8 +205,22 @@ do $$ declare r jsonb; begin
   end if;
 
   r := public.lagre_prosjekt('Prøvevegen', '{"a":7}', null, 'n7');
-  if not ((r->>'ok')::boolean and (r->>'versjon')::int = 1 and r->>'endret_av' = 'kari@hm.no') then
+  -- Den slettede raden sto på 3, så den nye fortsetter på 4
+  if not ((r->>'ok')::boolean and (r->>'versjon')::int = 4 and r->>'endret_av' = 'kari@hm.no') then
     raise exception 'nytt med slettet navn gjenoppretter som nytt: %', r;
+  end if;
+
+  -- Ola åpnet v1 før sletting og gjenoppretting: det treffer ikke det nye
+  r := public.lagre_prosjekt('Prøvevegen', '{"a":8}', 1, 'n8');
+  if (r->>'ok')::boolean or r->'konflikt'->>'versjon' <> '4' then
+    raise exception 'gammel versjon etter gjenoppretting er konflikt: %', r;
+  end if;
+  r := public.lagre_prosjekt('Prøvevegen', '{"a":8}', 3, 'n8');
+  if (r->>'ok')::boolean then
+    raise exception 'gammel versjon etter gjenoppretting er konflikt (3): %', r;
+  end if;
+  if (select data->>'a' from public.prosjekter where navn = 'Prøvevegen' and slettet is null) <> '7' then
+    raise exception 'gammel versjon etter gjenoppretting skrev likevel';
   end if;
   if (select count(*) from public.prosjekter where navn = 'Prøvevegen') <> 2 then
     raise exception 'den slettede raden skulle blitt liggende';

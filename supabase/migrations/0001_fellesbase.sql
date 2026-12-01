@@ -24,7 +24,8 @@ create table public.prosjekter (
   slettet_av text
 );
 
--- Slettede prosjekter ligger igjen, men navnet er ledig
+-- Slettede prosjekter ligger igjen, men navnet er ledig. Et nytt prosjekt med
+-- samme navn fortsetter versjonstellingen (se lagre_prosjekt).
 create unique index prosjekter_levende_navn on public.prosjekter (navn) where slettet is null;
 
 alter table public.brukere enable row level security;
@@ -101,8 +102,13 @@ begin
       return public.prosjekt_konflikt(levende, null);
     end if;
     begin
+      -- Versjonen teller videre fra det høyeste noen rad med navnet har hatt,
+      -- også slettede. Ellers kunne en som åpnet v1 før sletting og gjenoppretting
+      -- lagre rett over det nye prosjektet. 1 bare for et navn som er helt nytt.
       insert into public.prosjekter (navn, data, versjon, innholdsnokkel, endret, endret_av)
-      values (p_navn, p_data, 1, p_innholdsnokkel, now(), hvem)
+      values (p_navn, p_data,
+              coalesce((select max(p.versjon) from public.prosjekter p where p.navn = p_navn), 0) + 1,
+              p_innholdsnokkel, now(), hvem)
       returning * into ny;
     exception when unique_violation then
       -- Noen la inn samme navn i samme øyeblikk
