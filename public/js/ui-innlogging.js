@@ -378,7 +378,16 @@ const Innlogging = {
           if (i >= 0) data[i] = apent; else data.push(apent);
         }
         try { await Lager.eksporterAlle(data); }
-        catch (e) { filFeilet = true; this._status('Klarte ikke lage fila: ' + ((e && e.message) || e)); }
+        catch (e) {
+          filFeilet = true;
+          this._status('Klarte ikke lage fila: ' + ((e && e.message) || e));
+          /* «Ligger fortsatt på maskinen» skal være sant også for det åpne
+             prosjektet: endringer som bare fantes i minnet, skrives som en
+             usendt rad for denne brukeren – samme form som en lagring. */
+          if (harApent() && bruker) {
+            try { await this._skrivApent(bruker); } catch (e2) { /* fila og raden feilet begge: prosjektet står fortsatt oppe */ }
+          }
+        }
       }
       // fikk vi ikke laget fila, er kopiene på maskinen det eneste som er igjen: de blir liggende
       if (felles && !filFeilet) { try { await felles.fjernLokaleKopier(); } catch (e) { /* tas neste gang */ } }
@@ -392,6 +401,30 @@ const Innlogging = {
         .catch(() => { /* siden står */ });
     })();
     return this._fjerner;
+  },
+
+  /**
+   * Det åpne prosjektet som usendt rad i den lokale kopien, slik
+   * Fellesprosjekter.lagre skriver den (uten å sende – tilgangen er borte).
+   */
+  async _skrivApent(bruker) {
+    const app = this.app;
+    const navn = String(app.P.navn || '').trim() || 'Uten navn';
+    const data = JSON.parse(JSON.stringify(Object.assign({}, app.P, { navn })));
+    const nokkel = bruker.id + '\u0000' + navn;
+    const forrige = await Fellesbuffer.hent(nokkel);
+    const gammelt = app._aapnetSom && app._aapnetSom !== navn ? app._aapnetSom : null;
+    await Fellesbuffer.put({
+      nokkel, bruker: bruker.id, navn, endret: new Date().toISOString(), data,
+      versjon: forrige ? forrige.versjon : null,
+      sendt: false,
+      konflikt: forrige ? forrige.konflikt || null : null,
+      gammeltNavn: gammelt || (forrige ? forrige.gammeltNavn || null : null)
+    });
+    // det står nå på maskinen: ikke ulagret lenger
+    app._lagretSom = JSON.stringify(app.P);
+    app._aapnetSom = navn;
+    if (app.visLagretMerke) app.visLagretMerke();
   },
 
   /** Slipper autolagringen som `fjernetTilgang` satte på vent. */

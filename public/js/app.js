@@ -8220,6 +8220,7 @@ const App = {
            stående, uten navn; det lagres ikke før det får et. */
         if (navn === this._aapnetSom || navn === this.P.navn) {
           this._aapnetSom = null;
+          this._konfliktLukket = null;
           this._lagretSom = '';
           this.P.navn = 'Nytt prosjekt';
           document.getElementById('prosjektnavn').value = this.P.navn;
@@ -8334,6 +8335,7 @@ const App = {
     this._terrengnokkel = '';
     this._lagretSom = JSON.stringify(this.P);   // nettopp hentet - alt er lagret
     this._aapnetSom = this.P.navn;              // navnet det ligger lagret under
+    this._konfliktLukket = null;                // åpnet på nytt: autolagringen går igjen
     this.visLagretMerke();
     /* Tegningene leses fra Tegningslager og legges i kartet. Ikke ventet på:
        prosjektet står klart, og tegningene kommer når de er lest
@@ -8401,6 +8403,7 @@ const App = {
       this.tomHistorikk();
       this._lagretSom = '';
       this._aapnetSom = null;             // et nytt prosjekt eier ingen navn enna
+      this._konfliktLukket = null;
       Kart.tegn();
       TegningUI.vis(this.P);              // tegningene fra det forrige prosjektet ut av kartet
       id('prosjektnavn').value = this.P.navn;

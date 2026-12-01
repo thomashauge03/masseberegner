@@ -923,18 +923,19 @@ const TegningUI = {
     };
     try {
       /* FELLESBASEN PÅ: de lokale prosjektene er sikkerhetskopien og blir
-         liggende – tegningene deres også. Da teller BÅDE det lokale lageret,
-         alle radene i den lokale kopien av fellesbasen (også andre brukeres
-         usendte) og fellesbasens liste. Uten nett er fellesbasens liste ikke
-         hel, og da slettes ingenting. */
+         liggende – tegningene deres også. Da teller det lokale lageret og
+         ALLE radene i den lokale kopien av fellesbasen (alle brukere, sendt
+         eller ikke). Fellesbasens egen liste hentes IKKE: det ville dratt hvert
+         felles prosjekt og hver tegning ned på nettbrettet ved hver oppstart.
+         Det er trygt – det som ikke er sendt, ligger alltid i kopien;
+         tegningene lastes opp før prosjektet sendes; og en tegning som mangler,
+         hentes igjen når prosjektet åpnes. Kan en av de to listene ikke
+         leses, slettes ingenting. */
       if (Lager.felles) {
-        if ((typeof Innlogging !== 'undefined' && Innlogging.utenNett)
-          || (typeof navigator !== 'undefined' && navigator.onLine === false)) return [];
         const lokale = await Lager._liste();
         if (!Lager._dbSvarte) return [];
         if (!await samle(lokale, n => Lager._hent(n))) return [];
-        for (const r of await Fellesbuffer.alle()) merk(r.data);
-        if (!await samle(await Lager.liste(), n => Lager.hent(n))) return [];
+        for (const r of await Fellesbuffer.alle()) merk(r && r.data);
       } else {
         const liste = await Lager.liste();
         if (!Lager._dbSvarte) return [];

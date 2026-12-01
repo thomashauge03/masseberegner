@@ -423,6 +423,7 @@ const Nettlesertest = {
       },
       async hent(navn) {
         b._sjekk();
+        lager.kall.push({ hva: 'hent', navn });
         const r = levende(navn);
         return r ? { data: klon(r.data), versjon: r.versjon, endret: r.endret, endret_av: r.endret_av } : null;
       },
@@ -696,6 +697,11 @@ const Nettlesertest = {
       base.nede = false;
       base.tilgang = false;
       Lager.eksporterAlle = async () => { throw new Error('for lite minne'); };
+      // det åpne prosjektet har en endring som bare finnes i minnet
+      const apentNavn = prefiks + 'apent';
+      settProsjekt(apentNavn);
+      App._aapnetSom = apentNavn;
+      App.P._prove = 'bare i minnet';
       const fjerning = Innlogging.fjernetTilgang();
       await this.ventTil(() => this.dialogTekst().includes('ikke lenger tilgang'));
       const ln2 = this.knappMedTekst(document.getElementById('dialoginnhold'), 'Last ned fila');
@@ -706,6 +712,10 @@ const Nettlesertest = {
         [...m.values()].some(r => r.bruker === OLA.id && r.navn === prefiks + 'reddet' && !r.sendt), m.size + ' rader');
       this.sjekk('  og innloggingssiden sier det',
         !!side() && side().textContent.includes('ligger fortsatt på maskinen'), side() ? side().textContent : '');
+      const apenRad = [...m.values()].find(r => r.bruker === OLA.id && r.navn === apentNavn);
+      this.sjekk('  og det åpne prosjektets endring er skrevet til maskinen som ikke sendt',
+        !!apenRad && !apenRad.sendt && apenRad.data && apenRad.data._prove === 'bare i minnet',
+        apenRad ? JSON.stringify({ sendt: apenRad.sendt, prove: apenRad.data && apenRad.data._prove }) : 'ingen rad');
       Innlogging.stopp();
       m.clear();
 
@@ -873,6 +883,15 @@ const Nettlesertest = {
       document.getElementById('dialogLukk').click();
       await l3b;
       await Lager.felles.hentFraBasen(n3);   // konflikten ryddes, så merket under måler bare det som skjer der
+      // åpnet på nytt (for å se den andres versjon): da lagres det av seg selv igjen
+      await App.apne(n3);
+      App.P._prove = 'ola etter ny åpning';
+      const kallApnet = lagreKall();
+      App.autolagringPause--;
+      try { await App.autolagre(); } finally { App.autolagringPause++; }
+      this.sjekk('  og åpnes prosjektet på nytt, lagrer autolagringen igjen',
+        lagreKall() === kallApnet + 1 && levende(n3).data._prove === 'ola etter ny åpning',
+        `${lagreKall() - kallApnet} kall`);
 
       /* -- to lagringer på vei samtidig: én dialog -- */
       const n7 = prefiks + 'samtidig';
@@ -991,9 +1010,13 @@ const Nettlesertest = {
         await Tegningslager.lagre(tid, new Uint8Array([37, 80, 68, 70, 45]));
         await Lager._lagre(lokal, { navn: lokal, anlegg: [{ type: 'veg', ip: [] }], tegninger: [{ id: tid }] });
         try {
+          const henteKall = () => lager.kall.filter(k => k.hva === 'hent').length;
+          const hentFoer = henteKall();
           const ryddet = await TegningUI.ryddLager({ minAlder: 0, kun: [tid] });
           this.sjekk('ryddLager i felles modus lar tegningen til et lokalt prosjekt stå',
             ryddet.length === 0 && !!(await Tegningslager.hent(tid)), 'ryddet: ' + ryddet.join(', '));
+          this.sjekk('  og henter ingenting fra fellesbasen', henteKall() === hentFoer,
+            (henteKall() - hentFoer) + ' hent-kall');
           // og i bufferet: en usendt rad som bruker den, holder den også
           await Lager._slett(lokal);
           await Fellesbuffer.put({ nokkel: 'annen-bruker\u0000x', bruker: 'annen-bruker', navn: 'x', endret: '1',
