@@ -199,7 +199,7 @@ const Nettlesertest = {
       'pdfavlesning', 'pdfLerret', 'rapport', 'paneler', 'flereAnlegg', 'tverrsnittEnsidig',
       'snuplassBlirSynlig', 'stikkrenner', 'naboOverlapping', 'anleggsrekkefolge', 'anleggsmerking', 'prosjektmasserOgRekkefolge', 'vegMellomToTomter',
       'automatiskeNaboer', 'skisseSkraaninger', 'arealdekkePaaModellen',
-      'grensesnittbredder', 'panelhoder',
+      'grensesnittbredder', 'panelhoder', 'utseende',
       'tomt', 'tomteksport', 'tomterydding', 'tomtsnittOverbygning',
       'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag', 'tegningLager', 'tegningPdf', 'tegningA', 'tegningB', 'tegningC',
       'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn', 'rorPunktEksport', 'rorLeggInn',
@@ -4800,6 +4800,38 @@ const Nettlesertest = {
     this.sjekk('flagget blir ikke lagret i fila',
       !('utskiftingErNy' in JSON.parse(JSON.stringify(g))) && g.utskiftingErNy === true,
       JSON.stringify(Object.keys(JSON.parse(JSON.stringify(g)))));
+  },
+
+  /* ÉTT UTTRYKK, OGSÅ I DET NETTLESEREN TEGNER SELV.
+     Brukeren meldte «lette hvite dragdown bokser». Årsaken var ikke én regel,
+     men at nettleseren aldri fikk vite at sida er mørk: uten `color-scheme`
+     tegner den nedtrekkslistene, rullefeltene og avkrysningene lyse, og et
+     nedtrekk bygd i JS uten `.felt` eller `.minivalg` fikk ingen stil i det
+     hele tatt. */
+  async utseende() {
+    const rot = getComputedStyle(document.documentElement);
+    const lys = matchMedia('(prefers-color-scheme: light)').matches;
+    this.sjekk('nettleseren får vite fargeskjemaet', (rot.colorScheme || '').includes(lys ? 'light' : 'dark'),
+      rot.colorScheme || '(ingen)');
+    const hvit = /^rgb\(255, 255, 255\)$/;
+    const lyse = [], runde = [];
+    for (const e of document.querySelectorAll('select, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), textarea, button')) {
+      if (!e.offsetParent) continue;
+      if (e.closest('.leaflet-control, .testresultat')) continue;
+      const s = getComputedStyle(e);
+      if (!lys && hvit.test(s.backgroundColor)) lyse.push(e.id || e.className || e.tagName);
+      if (parseFloat(s.borderTopLeftRadius) > 0) runde.push(e.id || e.className || e.tagName);
+    }
+    this.sjekk('ingen hvite felt i mørk modus', lyse.length === 0, lyse.slice(0, 5).join(', ') || 'ingen');
+    this.sjekk('ingen runde hjørner', runde.length === 0, runde.slice(0, 5).join(', ') || 'ingen');
+    const s = document.createElement('select');
+    s.innerHTML = '<option>a</option>';
+    document.querySelector('.sidepanel').appendChild(s);
+    const st = getComputedStyle(s);
+    this.sjekk('et nytt nedtrekk uten klasse får HM-stilen',
+      st.borderTopWidth === '2px' && !hvit.test(st.backgroundColor) && st.borderTopLeftRadius === '0px',
+      st.borderTopWidth + ' ' + st.backgroundColor + ' ' + st.borderTopLeftRadius);
+    s.remove();
   },
 
   async panelhoder() {

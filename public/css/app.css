@@ -152,7 +152,21 @@
 
   --skrift: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --skrift-tittel: 'Barlow Condensed', var(--skrift);
+
+  /* ── Formene, ett sted ─────────────────────────────────
+     Firkantet, 2 px kant og hard skygge – det samme som logoen. Feltene får
+     én høyde, så en rad med et tall, et nedtrekk og en knapp står i linje. */
+  --radius: 0;
+  --kant-b: 2px;
+  --skygge-hard: 3px 3px 0 0 #000;
+  --felt-h: 32px;
+
+  /* NETTLESEREN MÅ VITE AT SIDA ER MØRK.
+     Uten dette tegner den selv nedtrekkslistene, rullefeltene og
+     avkrysningene lyse – de «lette hvite boksene» brukeren meldte. */
+  color-scheme: dark;
 }
+html[data-peker="grov"] { --felt-h: 44px; }
 
 /* Lys palett nar profilene tegnes for papir. Mørk bakgrunn ville blitt både
    uleselig og en tonerslukende flate i utskriften. */
@@ -219,6 +233,7 @@
 
 @media (prefers-color-scheme: light) {
   :root {
+    color-scheme: light;
     --flate: #ffffff;
     --flate-2: #f4f4f5;
     --flate-opp: #ffffff;
@@ -299,6 +314,24 @@ body {
   display: flex;
   flex-direction: column;
 }
+
+/* ── Skjemaelementene, alle ──────────────────────────────
+   Her var det bare `.felt select` og `.minivalg` som hadde stil. Et nedtrekk
+   eller et tallfelt bygd i en av ui-modulene uten de klassene fikk
+   nettleserens egen: lys bakgrunn, tynn grå kant og runde hjørner – det
+   brukeren kalte «lette hvite dragdown bokser». `:where` gir null
+   spesifisitet, så alle reglene som setter bredde og størrelse lenger ned
+   fortsatt vinner. */
+:where(select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color])) {
+  background-color: var(--flate-opp);
+  border: var(--kant-b) solid var(--kant);
+  border-radius: var(--radius);
+  color: var(--blekk);
+  font-family: var(--skrift);
+}
+:where(select, textarea, input):disabled { opacity: .55; cursor: not-allowed; }
+:where(input[type=checkbox], input[type=radio], input[type=range]) { accent-color: var(--hm-raud); }
+:where(button) { border-radius: var(--radius); }
 
 /* Fokus skal alltid vere synleg, aldri fjerna. */
 :where(a, button, input, textarea, select, [tabindex]):focus-visible {
@@ -554,11 +587,10 @@ body {
 /* Modusbytte i toppen: Veg eller Tomt. */
 .modusbytte { display: flex; gap: 0; margin-left: 8px; }
 .modusknapp {
-  background: var(--flate-2); border: 1px solid var(--kant); color: var(--blekk-svak);
+  background: var(--flate-2); border: 2px solid var(--kant); color: var(--blekk-svak);
   padding: 5px 12px; cursor: pointer; font-size: 13px; font-weight: 600;
 }
-.modusknapp:first-child { border-radius: 4px 0 0 4px; }
-.modusknapp:last-child { border-radius: 0 4px 4px 0; border-left: none; }
+.modusknapp:last-child { border-left: none; }
 .modusknapp.aktiv { background: var(--hm-gul, #f5b301); color: #111; border-color: var(--hm-gul, #f5b301); }
 
 /* Stor visning: ett panel tar hele arbeidsflaten, de andre trekker seg unna.
@@ -686,10 +718,7 @@ body {
 .andreknapp:hover { background: var(--data-annet); border-color: var(--data-annet); color: #fff; }
 .andreknapp.aktiv { background: var(--data-annet); border-color: var(--data-annet); color: #fff; }
 .andreknapp.skjult { display: none; }
-.minivalg, .minitall input {
-  background: var(--flate-opp); color: var(--blekk); border: 2px solid var(--kant);
-  padding: 2px 5px; font-size: 11.5px; font-family: var(--skrift);
-}
+.minivalg, .minitall input { padding: 2px 5px; font-size: 11.5px; }
 .minitall { display: inline-flex; align-items: center; gap: 4px; color: var(--blekk-svak); }
 .minitall input { width: 52px; }
 .avkryss { display: inline-flex; align-items: center; gap: 4px; color: var(--blekk-svak); cursor: pointer; }
@@ -830,10 +859,7 @@ body {
 
 .felt { display: grid; grid-template-columns: minmax(0, 1fr) 78px 34px; align-items: center; gap: 6px; margin-bottom: 5px; }
 .felt label { color: var(--blekk-svak); font-size: 12px; }
-.felt input, .felt select {
-  background: var(--flate-opp); border: 2px solid var(--kant); color: var(--blekk);
-  padding: 4px 6px; font-size: 12px; width: 100%; font-family: var(--skrift);
-}
+.felt input, .felt select { padding: 4px 6px; font-size: 12px; width: 100%; }
 /* ET TALL LESES FRA HØYRE. Venstrestilt sto «2,5» klint inntil venstrekanten
    med femti piksler tomrom etter seg, og komma sto på fire forskjellige steder
    nedover rada med skråninger. Høyrestilt med tabellsiffer står komma i én
@@ -887,8 +913,7 @@ body {
    og «ov…» i felt man skal lese svaret sitt av. De får heller bryte ned på
    egen linje i et smalt panel – raden bryter jo allerede. */
 .plassrad select {
-  background: var(--flate-opp); border: 2px solid var(--kant); color: var(--blekk);
-  font-size: 11px; font-family: var(--skrift); padding: 1px 2px;
+  font-size: 11px; padding: 1px 2px;
   flex: 0 0 auto; min-width: 88px;
 }
 .plassrad .plasstotal { color: var(--blekk-svak); margin-left: auto; }
@@ -909,8 +934,7 @@ body {
 .srrad label { color: var(--blekk-svak); font-size: 11px; }
 .srrad input[type="number"] { width: 58px; flex: 0 0 auto; }
 .srrad select {
-  background: var(--flate-opp); border: 2px solid var(--kant); color: var(--blekk);
-  font-size: 11px; font-family: var(--skrift); padding: 1px 2px;
+  font-size: 11px; padding: 1px 2px;
   flex: 0 0 auto; min-width: 104px;
 }
 .srrad .srsvar { flex: 1 1 100%; color: var(--blekk-svak); }
@@ -1782,3 +1806,22 @@ html[data-peker="grov"] .nokkeltal .verdi { font-size: 15px; }
 }
 .prosjektrad .pstatus { flex: 0 0 auto; font-size: 11px; color: var(--blekk-svak); font-style: italic; }
 .sumrad.delt .verdi { color: var(--blekk-svak); }
+
+
+/* ── Nedtrekkene får HM-pila ────────────────────────────
+   `appearance: none` tar bort nettleserens egen pil og runding, så nedtrekket
+   ser ut som feltene ved siden av. Regelen står SIST i fila med vilje: den har
+   samme vekt som `.felt select`, `.plassrad select` og de andre, og skal
+   vinne over polstringen deres på høyre side, der pila står. */
+select:not([multiple]):not([size]) {
+  appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23a1a1aa'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  padding-right: 24px;
+}
+@media (prefers-color-scheme: light) {
+  select:not([multiple]):not([size]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%2352525b'/%3E%3C/svg%3E");
+  }
+}
