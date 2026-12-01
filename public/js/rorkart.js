@@ -1023,7 +1023,7 @@ const Rorkart = (() => {
     const sone = data.sone || 32;
     P.tekst(pt(F.x), pt(bunn - 12), `EUREF89 UTM ${sone} (EPSG:${25800 + sone}) · rutenett-nord`, { storrelse: 6.5, farge: SVAK });
     P.tekst(pt(F.x), pt(bunn - 7.5), bakgrunn ? 'Kartgrunnlag © Kartverket' : 'Uten bakgrunnskart', { storrelse: 6.5, farge: SVAK });
-    P.tekst(pt(F.x), pt(bunn - 3), `Massekalk · ${data.dato || ''} · side ${o.nr} av ${o.antall}`, { storrelse: 6.5, farge: SVAK });
+    P.tekst(pt(F.x), pt(bunn - 3), `HM Grunnlag · ${data.dato || ''} · side ${o.nr} av ${o.antall}`, { storrelse: 6.5, farge: SVAK });
   }
 
   /**
@@ -1064,7 +1064,7 @@ const Rorkart = (() => {
         P.nySide();
         nr++;
         P.tekst(opp.papir.b * MM - 10 * MM, (opp.papir.h - 4) * MM,
-          `Lengdeprofiler · ${data.prosjekt || ''} · Massekalk · ${data.dato || ''} · side ${nr} av ${antall}`,
+          `Lengdeprofiler · ${data.prosjekt || ''} · HM Grunnlag · ${data.dato || ''} · side ${nr} av ${antall}`,
           { storrelse: 6.5, farge: SVAK, juster: 'h' });
       }
       R.tegnStripe(P, x.p, x.st, plassene[plass], { del: x.del, deler: x.deler });

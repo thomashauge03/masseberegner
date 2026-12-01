@@ -394,7 +394,7 @@ const MakinUI = {
         <label class="avkryss" title="Nøkkelen trengs ved hver henting, så den huskes alltid – bare i denne nettleseren">
           <input type="checkbox" id="makinHusk" checked disabled> Husk på denne maskinen</label>
         <p class="notis">Nøkkelen lagres bare i denne nettleseren – aldri i prosjektet, i eksportene eller på
-          serveren. Massekalk bruker den bare til å lese fra Makin.</p>
+          serveren. HM Grunnlag bruker den bare til å lese fra Makin.</p>
         <p class="raud" id="makinNokkelMelding" hidden></p>
         <div class="knapperad" style="justify-content:flex-end">
           <button class="knapp" id="makinNokkelAvbryt">Avbryt</button>
@@ -418,7 +418,7 @@ const MakinUI = {
           return;
         }
         if (!lagret) {
-          melding.textContent = 'Nettleseren lar ikke Massekalk lagre nøkkelen (privat vindu eller blokkert lagring?).';
+          melding.textContent = 'Nettleseren lar ikke HM Grunnlag lagre nøkkelen (privat vindu eller blokkert lagring?).';
           melding.hidden = false;
           return;
         }
@@ -454,7 +454,7 @@ const MakinUI = {
           <select id="makinProsjekt" class="minivalg" disabled><option value="">Henter prosjektene …</option></select></div>
         <div id="makinLister"></div>
         <p class="notis">Punktene legges i et eget røranlegg. Hvert trykk på «Hent fra Makin» henter alt på nytt,
-          så anlegget blir likt Makin; rettinger og kodetabell blir liggende. Massekalk skriver aldri noe til Makin.</p>
+          så anlegget blir likt Makin; rettinger og kodetabell blir liggende. HM Grunnlag skriver aldri noe til Makin.</p>
         <p class="notis"><button class="minilenke" id="makinByttNokkel">Bytt nøkkel</button> ·
           <button class="minilenke" id="makinGlemNokkel">Glem nøkkelen i denne nettleseren</button></p>
         <div class="knapperad" style="justify-content:flex-end">

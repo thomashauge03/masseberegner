@@ -833,7 +833,7 @@ const RorPlanUI = {
     const felt = this._felt;
     const s = res ? Ror.sammendrag(res) : null;
     e.innerHTML = `<h3>${escapeHtml(app.anlegg().navn || 'Planlagte rør')}</h3>
-      <p class="notis">Tegnet i Massekalk · ${plan.traseer.length} ${plan.traseer.length === 1 ? 'trase' : 'traseer'}.
+      <p class="notis">Tegnet i HM Grunnlag · ${plan.traseer.length} ${plan.traseer.length === 1 ? 'trase' : 'traseer'}.
         Høydene ved kummer og låste punkt er bunn innvendig; frie punkt ligger med overdekningen under terrenget.</p>
       ${s ? `<div class="sumrad"><span>Rør</span><span class="verdi">${s.antall} · ${t(s.lengde)} m</span></div>` : ''}
       <h3>Traseene</h3>

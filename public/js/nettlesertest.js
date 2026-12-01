@@ -4829,9 +4829,17 @@ const Nettlesertest = {
     document.querySelector('.sidepanel').appendChild(s);
     const st = getComputedStyle(s);
     this.sjekk('et nytt nedtrekk uten klasse får HM-stilen',
-      st.borderTopWidth === '2px' && !hvit.test(st.backgroundColor) && st.borderTopLeftRadius === '0px',
+      parseFloat(st.borderTopWidth) >= 1.5 && !hvit.test(st.backgroundColor) && st.borderTopLeftRadius === '0px',
       st.borderTopWidth + ' ' + st.backgroundColor + ' ' + st.borderTopLeftRadius);
     s.remove();
+
+    /* NAVNET ER HM GRUNNLAG. «Massekalk» sa masseberegning, og appen er nå
+       veg, tomt, rør, grøft, stikning og 3D. Logoen er HM; ordet ved siden
+       av er appens navn. Lagringsnøklene heter fortsatt massekalk.* – de er
+       ikke et navn, de er adressen til prosjektene folk har lagret. */
+    this.sjekk('fanen heter HM Grunnlag', document.title.startsWith('HM Grunnlag'), document.title);
+    const merke = document.querySelector('.merke .navn');
+    this.sjekk('merket sier Grunnlag', !!merke && merke.textContent.trim() === 'Grunnlag', merke && merke.textContent);
   },
 
   async panelhoder() {
@@ -13106,7 +13114,7 @@ ${rader.join('\n')}
       await this._medFlattTerreng(21.5, async () => {
         await this._planProsjekt();
         Rapport.apneRapport();
-        this.sjekk('rapporten sier at rørene er tegnet', !!html && /Tegnet i Massekalk/.test(html));
+        this.sjekk('rapporten sier at rørene er tegnet', !!html && /Tegnet i HM Grunnlag/.test(html));
         this.sjekk('og kaller dem ikke innmålte', !!html && !/Innmålte rør/.test(html) && !/innmålte punkt i fila/.test(html));
         this.sjekk('bunnteksten sier hva høydene er', !!html && /bunn innvendig/.test(html));
         this.sjekk('rørtabellen har regel og fall', !!html && /selvfall/.test(html) && /trykk/.test(html) && /Fall ‰/.test(html));

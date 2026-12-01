@@ -828,16 +828,16 @@ ${merknader ? `<h2>Merknader</h2><table><thead><tr><th>Profil</th><th>Type</th><
         + 'da området ble skannet.');
     }
     if (har('rorplan')) {
-      midt.push('De planlagte rørene er tegnet i Massekalk. Høydene ved kummer og låste punkt er bunn innvendig; '
+      midt.push('De planlagte rørene er tegnet i HM Grunnlag. Høydene ved kummer og låste punkt er bunn innvendig; '
         + 'frie punkt ligger med overdekningen under Kartverkets terrengmodell (DTM1), som viser terrenget '
         + 'slik det var da området ble skannet.');
     }
     if (har('rorskisse')) {
-      midt.push('Rørskissen er tegnet i Massekalk: bare strekene, hvor rørene går og hva slags rør det er – '
+      midt.push('Rørskissen er tegnet i HM Grunnlag: bare strekene, hvor rørene går og hva slags rør det er – '
         + 'uten høyder og uten grøft.');
     }
     return `<div class="bunn liten">
-<b>Hauge Maskin</b> · Beregnet i Massekalk.
+<b>Hauge Maskin</b> · Beregnet i HM Grunnlag.
 ${midt.join('\n')}
 Terrengmodellen viser terrenget slik det var da området sist ble skannet –
 <span class="raud">kontroller mot befaring før kontrahering</span>.
@@ -1139,7 +1139,7 @@ ${merknader ? `<h2>Merknader</h2><table><thead><tr><th>Type</th><th>Merknad</th>
     const teg = this.lagRortegninger(res);
     // et tegnet anlegg har ingen fil bak seg – rørene er tegnet her, og høydene er bunn innvendig
     const plan = !!r.plan;
-    const kilder = plan ? `Tegnet i Massekalk · ${r.plan.traseer.length} ${r.plan.traseer.length === 1 ? 'trase' : 'traseer'}`
+    const kilder = plan ? `Tegnet i HM Grunnlag · ${r.plan.traseer.length} ${r.plan.traseer.length === 1 ? 'trase' : 'traseer'}`
       : r.kilder.map(k => escapeHtml(Ror.kildetekst(k))).join('<br>');
     const rader = res.linjer.map((l, i) => {
       const k = r.koder[l.kode] || Ror.tolkKode(l.kode);
@@ -1291,7 +1291,7 @@ ${profiler || '<p class="liten">Ingen rør over 20 m.</p>'}`);
       seksjon: valg && valg.seksjon
     }, `
 <h2>Kilde</h2>
-<p class="liten">Tegnet i Massekalk som skisse · ${r.plan.traseer.length} ${r.plan.traseer.length === 1 ? 'trase' : 'traseer'}.
+<p class="liten">Tegnet i HM Grunnlag som skisse · ${r.plan.traseer.length} ${r.plan.traseer.length === 1 ? 'trase' : 'traseer'}.
 Bare strekene – hvor rørene går og hva slags rør det er. Ingen høyder, ingen kummer og ingen grøft er regnet.
 Lengdene er langs bakken i kartet.</p>
 <h2>Oversikt</h2>

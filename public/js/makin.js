@@ -82,9 +82,9 @@ const Makin = (() => {
     'Makin svarte 429': () => 'Makin har fått for mange kall akkurat nå. Vent et minutt og prøv igjen.',
     'Makin svarte ikke i tide': () => 'Makin svarte ikke i tide. Prøv igjen om litt.',
     'Kunne ikke nå Makin': () => 'Serveren fikk ikke kontakt med Makin. Prøv igjen om litt.',
-    'Kunne ikke lese ZIP-fila fra Makin': () => 'Makin sendte en fil Massekalk ikke kunne pakke ut. Prøv igjen om litt.',
-    'Makin ga et svar vi ikke forsto': () => 'Makin ga et svar Massekalk ikke forsto. Prøv igjen om litt.',
-    'Makin svarte uventet': () => 'Makin ga et svar Massekalk ikke forsto. Prøv igjen om litt.'
+    'Kunne ikke lese ZIP-fila fra Makin': () => 'Makin sendte en fil HM Grunnlag ikke kunne pakke ut. Prøv igjen om litt.',
+    'Makin ga et svar vi ikke forsto': () => 'Makin ga et svar HM Grunnlag ikke forsto. Prøv igjen om litt.',
+    'Makin svarte uventet': () => 'Makin ga et svar HM Grunnlag ikke forsto. Prøv igjen om litt.'
   };
 
   /**
@@ -94,7 +94,7 @@ const Makin = (() => {
   function feilFraStatus(status, feil, hva) {
     if (status === 401) return new MakinFeil('Makin avviste nøkkelen. Legg inn nøkkelen på nytt.', 'nokkel');
     if (status === 413) return new MakinFeil('Svaret fra Makin ble for stort.', 'for stor');
-    if (status === 400) return new MakinFeil('Makin-kallet var ugyldig. Dette er en feil i Massekalk, ikke hos deg.', 'makin');
+    if (status === 400) return new MakinFeil('Makin-kallet var ugyldig. Dette er en feil i HM Grunnlag, ikke hos deg.', 'makin');
     if (typeof feil === 'string' && Object.prototype.hasOwnProperty.call(PROXYFEIL, feil)) {
       return new MakinFeil(PROXYFEIL[feil](hva), 'makin');
     }
@@ -163,7 +163,7 @@ const Makin = (() => {
 
       if (r.status === 202 || (r.status >= 200 && r.status <= 299)) {
         try { return await r.json(); }
-        catch (e) { throw new MakinFeil('Makin ga et svar Massekalk ikke forsto.', 'makin'); }
+        catch (e) { throw new MakinFeil('Makin ga et svar HM Grunnlag ikke forsto.', 'makin'); }
       }
       let feil = null;
       try { const j = await r.json(); feil = j && j.feil; } catch (e) { /* ingen JSON: den generelle meldingen */ }
@@ -184,16 +184,16 @@ const Makin = (() => {
         si('Venter på Makin (' + n + ') …');
         const svar = await kall('hent', { org: p.orgId, prosjekt: p.prosjektId, eksport });
         if (svar && svar.status === 'klar') {
-          if (!Array.isArray(svar.filer)) throw new MakinFeil('Makin ga en fil Massekalk ikke forsto.', 'makin');
+          if (!Array.isArray(svar.filer)) throw new MakinFeil('Makin ga en fil HM Grunnlag ikke forsto.', 'makin');
           si('Henter …');
           try {
             return svar.filer.map(f => ({ navn: f.navn, tekst: rorDekod(base64TilBytes(f.base64)) }));
           } catch (e) {
             /* ugyldig base64 eller ei fil som ikke lar seg lese: aldri et rått unntak ut */
-            throw new MakinFeil('Makin ga en fil Massekalk ikke forsto.', 'makin');
+            throw new MakinFeil('Makin ga en fil HM Grunnlag ikke forsto.', 'makin');
           }
         }
-        if (!svar || svar.status !== 'venter') throw new MakinFeil('Makin ga et svar Massekalk ikke forsto.', 'makin');
+        if (!svar || svar.status !== 'venter') throw new MakinFeil('Makin ga et svar HM Grunnlag ikke forsto.', 'makin');
         if (n < MAKS_FORSOK) await doVent(VENTE_MS);
       }
       throw new MakinFeil('Makin ble ikke ferdig med fila', 'venter');

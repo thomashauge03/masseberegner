@@ -530,7 +530,7 @@ console.log('\n10. Klienten: kall og feilarter');
   const eProto = await medFeil('maskiner', 502, '__proto__');
   paastand('«__proto__» som tekst gir den generelle meldingen', eProto && /Makin svarte med en feil \(502\)/.test(eProto.message), eProto && eProto.message);
   const e400 = await medFeil('maskiner', 400, 'Makin svarte 404');
-  paastand('400 er alltid «feil i Massekalk», uansett tekst', e400 && /feil i Massekalk/.test(e400.message), e400 && e400.message);
+  paastand('400 er alltid «feil i HM Grunnlag», uansett tekst', e400 && /feil i HM Grunnlag/.test(e400.message), e400 && e400.message);
 
   /* den ekte proxyen gir nettopp den teksten for en 404 fra Makin */
   const r404 = await kall(lagFetch(() => new Response('', { status: 404 })), { hva: 'maskiner', org: ORG, prosjekt: PROSJEKT });

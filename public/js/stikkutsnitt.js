@@ -192,7 +192,7 @@ const Stikkutsnitt = (() => {
     P.tekst(pt(F.x + lmm), pt(ly - 1.2), `${mellomrom(String(L))} m`, { storrelse: 7, juster: 'm' });
     P.tekst(pt(F.x), pt(bunn - 12), `EUREF89 UTM ${o.sone} · høyder NN2000`, { storrelse: 6.5, farge: SVAK });
     P.tekst(pt(F.x), pt(bunn - 7.5), o.bakgrunn ? 'Kartgrunnlag © Kartverket' : 'Uten bakgrunnskart', { storrelse: 6.5, farge: SVAK });
-    P.tekst(pt(F.x), pt(bunn - 3), `Massekalk · ${o.dato || ''} · side 1 av ${sider}`, { storrelse: 6.5, farge: SVAK });
+    P.tekst(pt(F.x), pt(bunn - 3), `HM Grunnlag · ${o.dato || ''} · side 1 av ${sider}`, { storrelse: 6.5, farge: SVAK });
 
     // ---- tabellen
     /* Kolonnene i millimeter fra venstre marg. Høyden står i tre kolonner for
@@ -226,7 +226,7 @@ const Stikkutsnitt = (() => {
             farge: i === 9 ? SVAK : p.type === 'innmalt' && i === 0 ? INNMALT : SVART, fet: i === 0 });
         });
       }
-      P.tekst(pt(opp.papir.b - 10), pt(H - 5), `Massekalk · ${o.dato || ''} · side ${s + 2} av ${sider}`,
+      P.tekst(pt(opp.papir.b - 10), pt(H - 5), `HM Grunnlag · ${o.dato || ''} · side ${s + 2} av ${sider}`,
         { storrelse: 6.5, farge: SVAK, juster: 'h' });
     }
     if (!punkter.length) {

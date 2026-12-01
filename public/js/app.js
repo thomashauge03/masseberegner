@@ -1,5 +1,5 @@
 'use strict';
-/** Massekalk – binder sammen kart, profiler og beregning. */
+/** HM Grunnlag – binder sammen kart, profiler og beregning. */
 
 /* Signalet en lang jobb kaster med når anlegget er byttet under den.
    Et eget objekt, ikke en Error: det er ikke en feil at brukeren gikk videre,
