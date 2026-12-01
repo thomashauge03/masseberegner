@@ -572,12 +572,24 @@
     <button id="modusVeg" class="modusknapp skjult" title="Arbeid med veglinjen">▬ Veg</button>
     <button id="modusTomt" class="modusknapp skjult" title="Arbeid med en tomt">⬟ Tomt</button>
   </div>
+  <!-- STEGENE: rekkefølgen for anlegget som er valgt – se StegUI. Alle steg
+       kan trykkes når som helst; et stegbytte endrer ingenting i prosjektet. -->
+  <nav id="steglinje" class="steglinje" aria-label="Steg"></nav>
+  <!-- LAGRE STÅR FRAMME, RESTEN LIGGER BAK ☰.
+       Fem knapper på rad tok 300 px av topplinja, og det er der stegene skal
+       stå. Ny, Åpne, Rapport og PDF er de samme knappene med de samme id-ene –
+       de ligger bare i en meny. Rapport og PDF står i tillegg som store knapper
+       i Rapport-steget. -->
   <div class="knapperad">
-    <button id="knappNy" class="knapp">Ny</button>
-    <button id="knappApne" class="knapp">Åpne</button>
     <button id="knappLagre" class="knapp primaer">Lagre</button>
-    <button id="knappRapport" class="knapp">Rapport</button>
-    <button id="knappPdf" class="knapp">PDF</button>
+    <button id="knappMeny" class="knapp menyknapp" aria-expanded="false" aria-controls="toppmeny"
+            title="Nytt prosjekt, åpne, rapport og PDF">☰</button>
+    <div id="toppmeny" class="menypanel toppmeny skjult">
+      <button id="knappNy" class="knapp">Ny</button>
+      <button id="knappApne" class="knapp">Åpne</button>
+      <button id="knappRapport" class="knapp">Rapport</button>
+      <button id="knappPdf" class="knapp">PDF</button>
+    </div>
   </div>
   <button id="knappSidepanel" class="knapp" title="Vis eller skjul sidepanelet">◧</button>
   <!-- TALLENE ER HELE POENGET, OG DE STO BAK EN FANE.
@@ -585,7 +597,6 @@
        Her står de fire som avgjør, alltid, i topplinja: skjæring, fylling,
        differansen og sprengningen. Fylles av App.visNokkeltal(). -->
   <div class="nokkeltal" id="nokkeltal" aria-live="polite"></div>
-  <div class="status" id="statuslinje" role="status" aria-live="polite">Klar</div>
 </header>
 
 <main class="rute">
@@ -597,6 +608,59 @@
          kartflaten – ikke fra toppen av panelet. Med `top: 46px` fra panelet la
          søkefeltet seg over verktøylinja med én gang hodet brøt over to rader,
          og det gjør det nå som lagvelgeren har flyttet inn dit. -->
+    <aside class="stegpanel" aria-label="Verktøy for steget">
+      <div id="steghjelp" class="steghjelp" aria-live="polite"></div>
+      <!-- KARTET HAR IKKE PANELHODE – og verktøyene står ved siden av kartet.
+           Et panelhode over kartet er en stripe som ikke viser noe; derfor lå
+           verktøyene en stund PÅ kartflaten, tjue knapper på rad. Nå står de i
+           stegpanelet til venstre, ett steg om gangen: `data-steg` sier hvilke
+           steg en knapp hører til, «alltid» står i den faste raden nederst.
+           Ingen id har flyttet seg, og ingen handler – se StegUI. -->
+      <div class="kartverktoy stegverktoy">
+        <button id="verktoyTegn" data-steg="linje" class="verktoyknapp" title="Klikk i kartet for å legge inn knekkpunkt. Dobbeltklikk for å avslutte.">✏️ Tegn senterlinje</button>
+        <button id="verktoyTomt" data-steg="tomt" class="verktoyknapp skjult" title="Klikk rundt tomta i kartet. Dobbeltklikk for å lukke den.">⬟ Tegn tomt</button>
+        <!-- RØRENE TEGNES IKKE, DE HENTES. Knappene under er de tre enkle
+             grepene for når appen har koblet noe feil – se RorUI.kartklikk. -->
+        <button id="verktoyRorImport" data-steg="hent" class="verktoyknapp skjult" title="Hent innmålte rør fra LandXML-, SOSI- eller KOF-filer – velg én eller flere (hold Ctrl eller Shift)">📂 Importer rør</button>
+        <!-- HENT PÅ NYTT FRA MAKIN: bare på et anlegg koblet til et Makin-prosjekt.
+             Henter alt der på nytt og bytter ut punktene – se MakinUI.hent. -->
+        <button id="verktoyRorMakin" data-steg="hent" class="verktoyknapp skjult" title="Hent alle innmålingene i Makin-prosjektet på nytt – punktene byttes ut, rettingene og kodetabellen blir liggende">☁ Hent fra Makin</button>
+        <!-- KARTET SOM SKAL UT PÅ PLASSEN: alle rørtypene i hver sin farge, og
+             ett kart per type – se RorkartUI. -->
+        <button id="verktoyRorKart" data-steg="rapport" class="verktoyknapp skjult" title="Ett kart med alle rørene i hver sin farge, og ett kart per type, som PDF">🗺 Oversiktskart</button>
+        <button id="verktoyUtsnitt" data-steg="rapport" class="verktoyknapp skjult" aria-pressed="false" title="Dra et rektangel i kartet – få punktene der med koordinater som PDF, til å stikke ut selv">▭ Utsnitt til stikning</button>
+        <button id="verktoyRorAv" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Klikk på et målt punkt for å slå det av eller på">⊘ Slå av punkt</button>
+        <button id="verktoyRorBryt" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Klikk på en rørstrek der den ikke skal henge sammen">✂ Bryt</button>
+        <button id="verktoyRorNavn" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Klikk på en bit av en ledning – klippet ut med Bryt – og gi den et annet navn: en kode som finnes, eller et nytt for en egen ledning">🏷 Gi navn</button>
+        <button id="verktoyRorObjekt" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Klikk der en kum, pumpestasjon, ventil … står som ikke er målt inn, og velg hva det er og høyden. Punktet merkes som lagt til, ikke målt.">◉ Legg inn punkt</button>
+        <button id="verktoyRorKoble" data-steg="rett"class="verktoyknapp skjult" aria-pressed="false" title="Klikk på to rørender som hører sammen">⟷ Koble</button>
+        <button id="verktoyRorEndre" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Dra punktene dit røret går. Klikk på et rør for å sette inn et punkt, eller ved enden for å forlenge det. Klikk på et punkt for å endre eller ta det bort.">✥ Endre rør</button>
+        <button id="verktoyRorPunkt" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Dra et punkt som finnes dit det skal stå, eller klikk på det for å slette det. Høydene står, og ingenting nytt settes inn.">✎ Endre punkt</button>
+        <button id="verktoyRorRett" data-steg="rett"class="verktoyknapp skjult" aria-pressed="false" title="Klikk på to punkt på samme rør – punktene imellom flyttes inn på den rette linja mellom dem. Høydene står.">⟋ Rett ut</button>
+        <button id="verktoyGroftStrekning" data-steg="groft" class="verktoyknapp skjult" aria-pressed="false" title="Klikk to målte punkt på et rør og sett egne mål, fjell eller egen grøft mellom dem">⊓ Grøft på strekning</button>
+        <button id="verktoyGroftSammen" data-steg="groft" class="verktoyknapp skjult" aria-pressed="false" title="Klikk to rør som ligger i én bred grøft med flat bunn mellom seg">⊔ Felles grøft</button>
+        <!-- TEGNEDE RØR: traseene og kummene i et planlagt anlegg – se RorPlanUI. -->
+        <button id="verktoyTrase" data-steg="trase" class="verktoyknapp skjult" aria-pressed="false" title="Klikk punktene langs traseen. Dobbeltklikk eller Enter avslutter, Esc avbryter.">✎ Ny trase</button>
+        <button id="verktoyTraseFil" data-steg="trase" class="verktoyknapp skjult" title="Hent traseer fra en DXF- eller KOF-fil – en VA-plan eller en stikningsfil">📂 Trase fra fil</button>
+        <input type="file" id="traseFil" accept=".kof,.dxf" hidden>
+        <button id="verktoyKum" data-steg="kummer" class="verktoyknapp skjult" aria-pressed="false" title="Klikk et punkt på en trase for å sette en kum – eller ta den bort">◯ Kum</button>
+        <button id="verktoySnu" data-steg="kummer" class="verktoyknapp skjult" aria-pressed="false" title="Klikk en trase for å snu fallretningen for rørene i den">⇄ Snu fallretning</button>
+        <input type="file" id="rorFil" accept=".xml,.sos,.kof,application/xml,text/xml" multiple hidden>
+        <input type="file" id="tinFil" accept=".xml,.sos,.kof,application/xml,text/xml" hidden>
+        <button id="verktoySondering" data-steg="mal masser" class="verktoyknapp" title="Registrer observert dybde til fjell">⛏ Fjellpunkt</button>
+        <!-- SNUPLASSEN ER IKKE ET EGET ANLEGG. Den er vegen som er bredere på
+             et stykke, så den legges inn som et punkt på linja og blir en
+             utvidelse - da følger masser, tverrsnitt, 3D og rapport med av seg
+             selv. -->
+        <button id="verktoyPlass" data-steg="linje tomt" class="verktoyknapp" title="Klikk på vegen der du vil ha snuplass eller møteplass">⬒ Snuplass</button>
+        <!-- STIKKRENNEN ER ET PUNKT PÅ LINJA, SOM SNUPLASSEN. Lengden og høydene
+             regnes av tverrsnittet der den krysser – se stikkrenner.js. -->
+        <button id="verktoyStikkrenne" data-steg="linje" class="verktoyknapp" aria-pressed="false" title="Klikk på vegen der en stikkrenne skal krysse">⊖ Stikkrenne</button>
+        <label class="avkryss skjult" id="visTomtefargerBoks" data-steg="hoyder masser"><input type="checkbox" id="visTomtefarger" checked> Skjæring/fylling</label>
+      </div>
+      <div id="stegsnarveier" class="stegsnarveier"></div>
+      <div class="stegneste"><button id="stegNeste" class="knapp primaer skjult"></button></div>
+    </aside>
     <div class="kartflate">
       <div id="kart"></div>
       <!-- SVARET PÅ ET KLIKK MED ET VERKTØY: i kartet, så det ses – se App.varsle. -->
@@ -636,71 +700,6 @@
         </div>
         <div id="tegningpanel" class="tegningpanel skjult" aria-label="Tegninger over kartet"></div>
       </div>
-      <!-- KARTET HAR IKKE PANELHODE.
-           Et panelhode er en 40 px høy stripe over hele bredden som ikke viser
-           noe. Over kartet er den unødvendig: et kart tåler at noe ligger oppå,
-           fordi det som dekkes kan panoreres fram – en graf har ingen slik
-           reserve, og derfor beholder profilene sine hoder. Alt som styrer
-           kartet ligger nå PÅ kartet. Ingen id har flyttet seg. -->
-      <div class="kartverktoy">
-        <button id="verktoyTegn" class="verktoyknapp" title="Klikk i kartet for å legge inn knekkpunkt. Dobbeltklikk for å avslutte.">✏️ Tegn senterlinje</button>
-        <button id="verktoyTomt" class="verktoyknapp skjult" title="Klikk rundt tomta i kartet. Dobbeltklikk for å lukke den.">⬟ Tegn tomt</button>
-        <!-- RØRENE TEGNES IKKE, DE HENTES. Knappene under er de tre enkle
-             grepene for når appen har koblet noe feil – se RorUI.kartklikk. -->
-        <button id="verktoyRorImport" class="verktoyknapp skjult" title="Hent innmålte rør fra LandXML-, SOSI- eller KOF-filer – velg én eller flere (hold Ctrl eller Shift)">📂 Importer rør</button>
-        <!-- HENT PÅ NYTT FRA MAKIN: bare på et anlegg koblet til et Makin-prosjekt.
-             Henter alt der på nytt og bytter ut punktene – se MakinUI.hent. -->
-        <button id="verktoyRorMakin" class="verktoyknapp skjult" title="Hent alle innmålingene i Makin-prosjektet på nytt – punktene byttes ut, rettingene og kodetabellen blir liggende">☁ Hent fra Makin</button>
-        <!-- KARTET SOM SKAL UT PÅ PLASSEN: alle rørtypene i hver sin farge, og
-             ett kart per type – se RorkartUI. -->
-        <button id="verktoyRorKart" class="verktoyknapp skjult" title="Ett kart med alle rørene i hver sin farge, og ett kart per type, som PDF">🗺 Oversiktskart</button>
-        <button id="verktoyUtsnitt" class="verktoyknapp skjult" aria-pressed="false" title="Dra et rektangel i kartet – få punktene der med koordinater som PDF, til å stikke ut selv">▭ Utsnitt til stikning</button>
-        <button id="verktoyRorAv" class="verktoyknapp skjult" aria-pressed="false" title="Klikk på et målt punkt for å slå det av eller på">⊘ Slå av punkt</button>
-        <button id="verktoyRorBryt" class="verktoyknapp skjult" aria-pressed="false" title="Klikk på en rørstrek der den ikke skal henge sammen">✂ Bryt</button>
-        <button id="verktoyRorNavn" class="verktoyknapp skjult" aria-pressed="false" title="Klikk på en bit av en ledning – klippet ut med Bryt – og gi den et annet navn: en kode som finnes, eller et nytt for en egen ledning">🏷 Gi navn</button>
-        <button id="verktoyRorObjekt" class="verktoyknapp skjult" aria-pressed="false" title="Klikk der en kum, pumpestasjon, ventil … står som ikke er målt inn, og velg hva det er og høyden. Punktet merkes som lagt til, ikke målt.">◉ Legg inn punkt</button>
-        <button id="verktoyRorKoble"class="verktoyknapp skjult" aria-pressed="false" title="Klikk på to rørender som hører sammen">⟷ Koble</button>
-        <button id="verktoyRorEndre" class="verktoyknapp skjult" aria-pressed="false" title="Dra punktene dit røret går. Klikk på et rør for å sette inn et punkt, eller ved enden for å forlenge det. Klikk på et punkt for å endre eller ta det bort.">✥ Endre rør</button>
-        <button id="verktoyRorPunkt" class="verktoyknapp skjult" aria-pressed="false" title="Dra et punkt som finnes dit det skal stå, eller klikk på det for å slette det. Høydene står, og ingenting nytt settes inn.">✎ Endre punkt</button>
-        <button id="verktoyRorRett"class="verktoyknapp skjult" aria-pressed="false" title="Klikk på to punkt på samme rør – punktene imellom flyttes inn på den rette linja mellom dem. Høydene står.">⟋ Rett ut</button>
-        <button id="verktoyGroftStrekning" class="verktoyknapp skjult" aria-pressed="false" title="Klikk to målte punkt på et rør og sett egne mål, fjell eller egen grøft mellom dem">⊓ Grøft på strekning</button>
-        <button id="verktoyGroftSammen" class="verktoyknapp skjult" aria-pressed="false" title="Klikk to rør som ligger i én bred grøft med flat bunn mellom seg">⊔ Felles grøft</button>
-        <!-- TEGNEDE RØR: traseene og kummene i et planlagt anlegg – se RorPlanUI. -->
-        <button id="verktoyTrase" class="verktoyknapp skjult" aria-pressed="false" title="Klikk punktene langs traseen. Dobbeltklikk eller Enter avslutter, Esc avbryter.">✎ Ny trase</button>
-        <button id="verktoyTraseFil" class="verktoyknapp skjult" title="Hent traseer fra en DXF- eller KOF-fil – en VA-plan eller en stikningsfil">📂 Trase fra fil</button>
-        <input type="file" id="traseFil" accept=".kof,.dxf" hidden>
-        <button id="verktoyKum" class="verktoyknapp skjult" aria-pressed="false" title="Klikk et punkt på en trase for å sette en kum – eller ta den bort">◯ Kum</button>
-        <button id="verktoySnu" class="verktoyknapp skjult" aria-pressed="false" title="Klikk en trase for å snu fallretningen for rørene i den">⇄ Snu fallretning</button>
-        <input type="file" id="rorFil" accept=".xml,.sos,.kof,application/xml,text/xml" multiple hidden>
-        <input type="file" id="tinFil" accept=".xml,.sos,.kof,application/xml,text/xml" hidden>
-        <button id="verktoyFlytt" class="verktoyknapp aktiv" title="Flytt og rediger punkt">✥ Rediger</button>
-        <button id="verktoySondering" class="verktoyknapp" title="Registrer observert dybde til fjell">⛏ Fjellpunkt</button>
-        <!-- SNUPLASSEN ER IKKE ET EGET ANLEGG. Den er vegen som er bredere på
-             et stykke, så den legges inn som et punkt på linja og blir en
-             utvidelse - da følger masser, tverrsnitt, 3D og rapport med av seg
-             selv. -->
-        <button id="verktoyPlass" class="verktoyknapp" title="Klikk på vegen der du vil ha snuplass eller møteplass">⬒ Snuplass</button>
-        <!-- STIKKRENNEN ER ET PUNKT PÅ LINJA, SOM SNUPLASSEN. Lengden og høydene
-             regnes av tverrsnittet der den krysser – se stikkrenner.js. -->
-        <button id="verktoyStikkrenne" class="verktoyknapp" aria-pressed="false" title="Klikk på vegen der en stikkrenne skal krysse">⊖ Stikkrenne</button>
-        <!-- MÅLESTREKENE ER Å SIKTE, IKKE Å PROSJEKTERE.
-             «Treffer vegen mellom de to husene?», «er det femti meter til
-             bekken?» – spørsmål man ellers svarer på ved å tegne en linje man
-             må angre etterpå. Strekene her regnes ikke inn i noe og lagres
-             ikke; de er en blyantstrek på kartet. -->
-        <button id="verktoyMaal" class="verktoyknapp" title="Mål avstand og retning på kartet. Klikk for hvert punkt, dobbeltklikk eller Esc avslutter streken.">📏 Mål</button>
-        <button id="verktoyMaalTom" class="verktoyknapp" title="Fjern alle målestreker">📏✕</button>
-        <!-- STIKKPUNKTENE ER EN DEL AV PROSJEKTET, ikke en blyantstrek som
-             målene: de lagres, kan angres og står i hvert anlegg. Klikk på et
-             punkt gir koordinatene, kopiering og KOF – se Kart.settStikkpunkt. -->
-        <button id="verktoyStikk" class="verktoyknapp" aria-pressed="false" title="Klikk i kartet der du vil ha et punkt. Du får nord, øst og høyde, og kan kopiere punktene eller laste dem ned til iCON (LandXML) eller som KOF.">📍 Sett punkt</button>
-        <button id="verktoyStikkSkriv" class="verktoyknapp" title="Skriv inn nord, øst og høyde for et punkt – eller lim inn mange fra et regneark. Trykk på et punkt og ✎ Endre for å rette det.">⌨ Skriv inn punkt</button>
-        <button id="verktoyStikkFlate" class="verktoyknapp" title="Koble punktene til en lukket figur – en flate gjennom høyden i hvert punkt, som Makin-maskinen kan grave etter">⬠ Flate av punktene</button>
-        <span class="skilje" aria-hidden="true"></span>
-        <button id="knappAngre" class="verktoyknapp" title="Angre (Ctrl+Z)" disabled>↶</button>
-        <button id="knappGjorOm" class="verktoyknapp" title="Gjør om (Ctrl+Shift+Z)" disabled>↷</button>
-        <label class="avkryss skjult" id="visTomtefargerBoks"><input type="checkbox" id="visTomtefarger" checked> Skjæring/fylling</label>
-      </div>
       <button class="utvidknapp kartutvid" data-utvid="kart" title="Stor visning (skjuler de andre)">⤢</button>
       <!-- FØRSTEVALGET: hva skal lages? Boksen ligger OPPÅ kartet, ikke i en
            dialog – valget handler om hva som skal tegnes DER, og en dialog midt
@@ -718,6 +717,29 @@
           <button class="knapp primaer" data-velg="punkt" title="Bare punkt å stikke ut – klikk i kartet, få nord, øst og høyde, og last dem ned til iCON eller som KOF">📍 Sett ut punkt</button>
         </div>
         <div class="velgnotis">Du kan legge til flere av hvert slag etterpå.</div>
+      </div>
+      <!-- DET SOM ALLTID TRENGS, uansett steg: redigere, måle, sette punkt,
+           angre. En kort rad nede til venstre på kartet, på samme sted hver
+           gang. Her sto tjue knapper før; nå er det disse åtte – resten står
+           i stegpanelet, ett steg om gangen. -->
+      <div class="kartverktoy alltidverktoy">
+        <button id="verktoyFlytt" data-steg="alltid" class="verktoyknapp aktiv" title="Flytt og rediger punkt">✥ Rediger</button>
+        <!-- MÅLESTREKENE ER Å SIKTE, IKKE Å PROSJEKTERE.
+             «Treffer vegen mellom de to husene?», «er det femti meter til
+             bekken?» – spørsmål man ellers svarer på ved å tegne en linje man
+             må angre etterpå. Strekene her regnes ikke inn i noe og lagres
+             ikke; de er en blyantstrek på kartet. -->
+        <button id="verktoyMaal" data-steg="alltid" class="verktoyknapp" title="Mål avstand og retning på kartet. Klikk for hvert punkt, dobbeltklikk eller Esc avslutter streken.">📏 Mål</button>
+        <button id="verktoyMaalTom" data-steg="alltid" class="verktoyknapp" title="Fjern alle målestreker">📏✕</button>
+        <!-- STIKKPUNKTENE ER EN DEL AV PROSJEKTET, ikke en blyantstrek som
+             målene: de lagres, kan angres og står i hvert anlegg. Klikk på et
+             punkt gir koordinatene, kopiering og KOF – se Kart.settStikkpunkt. -->
+        <button id="verktoyStikk" data-steg="alltid punkter" class="verktoyknapp" aria-pressed="false" title="Klikk i kartet der du vil ha et punkt. Du får nord, øst og høyde, og kan kopiere punktene eller laste dem ned til iCON (LandXML) eller som KOF.">📍 Sett punkt</button>
+        <button id="verktoyStikkSkriv" data-steg="alltid punkter" class="verktoyknapp" title="Skriv inn nord, øst og høyde for et punkt – eller lim inn mange fra et regneark. Trykk på et punkt og ✎ Endre for å rette det.">⌨ Skriv inn punkt</button>
+        <button id="verktoyStikkFlate" data-steg="alltid punkter" class="verktoyknapp" title="Koble punktene til en lukket figur – en flate gjennom høyden i hvert punkt, som Makin-maskinen kan grave etter">⬠ Flate av punktene</button>
+        <span class="skilje" aria-hidden="true"></span>
+        <button id="knappAngre" data-steg="alltid" class="verktoyknapp" title="Angre (Ctrl+Z)" disabled>↶</button>
+        <button id="knappGjorOm" data-steg="alltid" class="verktoyknapp" title="Gjør om (Ctrl+Shift+Z)" disabled>↷</button>
       </div>
       <div id="kartinfo" class="kartinfo"></div>
     </div>
@@ -1372,6 +1394,15 @@
 
 </main>
 
+<!-- STATUSLINJA HAR SIN EGEN RAD NEDERST.
+     Den sto til høyre i topplinja og fikk det som var igjen – og da stegene
+     kom inn der, brøt den over på en ny rad. Det er her verktøyene sier hva
+     man skal gjøre («Klikk på to rørender …»), så den skal alltid stå, også
+     når kartet er skjult bak ⤢. Samme id som før. -->
+<footer class="statusrad">
+  <div class="status" id="statuslinje" role="status" aria-live="polite">Klar</div>
+</footer>
+
 <div id="dialog" class="dialog skjult">
   <div class="dialogboks">
     <div class="dialoghode"><span id="dialogtittel">Åpne prosjekt</span><button id="dialogLukk" class="knapp">Lukk</button></div>
@@ -1479,6 +1510,7 @@
 <script src="js/stikkutsnitt.js"></script>
 <script src="js/ui-stikkutsnitt.js"></script>
 <script src="js/ui-pdf.js"></script>
+<script src="js/ui-steg.js"></script>
 <script src="js/app.js"></script>
 <script src="js/nettlesertest.js"></script>
 </body>

@@ -1596,6 +1596,8 @@ const App = {
    * prosjektet.
    */
   visAnleggsvalg() {
+    // et punkt i et ubestemt prosjekt gjør det til et punktprosjekt – med ett steg
+    if (typeof StegUI !== 'undefined' && this.P) StegUI.oppdater(this);
     const boks = document.getElementById('velganlegg');
     if (!boks) return;
     /* Stikkpunkt er ikke et anlegg – de står i hvert anlegg – så å sette
@@ -1721,6 +1723,8 @@ const App = {
     if (tomt) { this.tomtTilSkjema(); this.visTomtemasser(); }
     if (ror && typeof RorUI !== 'undefined') RorUI.vis();
     if (tin && typeof TinUI !== 'undefined') TinUI.vis();
+    // stegene følger anlegget – se StegUI. Reglene over står over stegene.
+    if (typeof StegUI !== 'undefined') StegUI.oppdater(this);
 
     const knapp = document.getElementById('anleggsknapp');
     const panel = document.getElementById('anleggspanel');

@@ -199,7 +199,7 @@ const Nettlesertest = {
       'pdfavlesning', 'pdfLerret', 'rapport', 'paneler', 'flereAnlegg', 'tverrsnittEnsidig',
       'snuplassBlirSynlig', 'stikkrenner', 'naboOverlapping', 'anleggsrekkefolge', 'anleggsmerking', 'prosjektmasserOgRekkefolge', 'vegMellomToTomter',
       'automatiskeNaboer', 'skisseSkraaninger', 'arealdekkePaaModellen',
-      'grensesnittbredder', 'panelhoder', 'utseende',
+      'grensesnittbredder', 'panelhoder', 'utseende', 'steg',
       'tomt', 'tomteksport', 'tomterydding', 'tomtsnittOverbygning',
       'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag', 'tegningLager', 'tegningPdf', 'tegningA', 'tegningB', 'tegningC',
       'rorArbeidsbilde', 'rorBeregning', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn', 'rorPunktEksport', 'rorLeggInn',
@@ -215,6 +215,12 @@ const Nettlesertest = {
          etter. Her sto lista hele runden, og en ventet feil ble godtatt i
          alle prøvene bak. */
       this._forventet = [];
+      /* ALLE KNAPPENE FRAMME, UNNTATT DER STEGENE PRØVES.
+         Prøvene for rør, veg og tomt er skrevet før stegene og trykker på
+         knapper uten å velge steg først – og de prøver det knappene GJØR, ikke
+         hvor de står. Under dem viser stegpanelet alt. Gruppene som handler om
+         stegene og skjermbildet, ser stegpanelet slik brukeren ser det. */
+      if (typeof StegUI !== 'undefined') StegUI.visAlle(!['steg', 'utseende', 'mobilbilde'].includes(navn));
       try {
         await this.medFrist(() => this[navn]());
       } catch (e) {
@@ -223,6 +229,7 @@ const Nettlesertest = {
         if (e.hengte) break;
       }
     }
+    if (typeof StegUI !== 'undefined') StegUI.visAlle(false);
 
     window.onerror = gammelFeil;
     window.removeEventListener('unhandledrejection', paaAvvist);
@@ -4842,17 +4849,184 @@ const Nettlesertest = {
     this.sjekk('merket sier Grunnlag', !!merke && merke.textContent.trim() === 'Grunnlag', merke && merke.textContent);
   },
 
+  /* STEG FOR STEG – OG FRITT Å GÅ TILBAKE.
+     Brukeren valgte stegene fordi alt føltes kronglete og en ny ikke visste
+     hvor man begynner, men sa samtidig: «det må være en metode for å gå
+     tilbake og endre underveis, for ofte er vi ikke helt sikre». Derfor prøves
+     begge deler: at hvert steg viser sine knapper og bare dem, og at et
+     stegbytte aldri låser noe eller endrer noe i prosjektet. */
+  async steg() {
+    const foer = JSON.stringify(App.P);
+    // `offsetParent` er null for alt som er `position: fixed` – som ☰-menyen
+    const synlig = e => !!e && (e.checkVisibility ? e.checkVisibility() : e.offsetParent !== null);
+    const id = x => document.getElementById(x);
+    const knapper = () => [...document.querySelectorAll('#steglinje .stegknapp')];
+    const stegIder = () => knapper().map(k => k.dataset.stegId);
+    const ny = (type, navn) => {
+      App.P = App.nyttProsjekt();
+      const a = App.nyttAnlegg(type, navn, App.P.anlegg[0].id);
+      App.P.anlegg[0] = a; App.P.aktivt = a.id; delete App.P.ubestemt;
+      App.visAnleggsvelger(); App.visAnleggsvalg();
+      return a;
+    };
+    try {
+      App.P = App.nyttProsjekt();
+      App.visAnleggsvelger(); App.visAnleggsvalg();
+      await this.vent(60);
+      this.sjekk('steglinja er skjult før man har valgt', !synlig(id('steglinje')));
+      App.P.stikkpunkter = [{ id: 's1', lat: 58.14, lon: 7.07 }];
+      App.visAnleggsvelger(); App.visAnleggsvalg();
+      await this.vent(60);
+      this.sjekk('Sett ut punkt gir ett steg', JSON.stringify(stegIder()) === '["punkter"]', stegIder().join(','));
+      this.sjekk('    og det viser Sett punkt', synlig(id('verktoyStikk')));
+
+      ny('veg', 'Prøveveg');
+      await this.vent(60);
+      this.sjekk('steglinja vises for en veg', synlig(id('steglinje')));
+      this.sjekk('vegen har fem steg', JSON.stringify(stegIder()) === '["linje","hoyder","mal","masser","rapport"]', stegIder().join(','));
+      this.sjekk('en ny veg starter i Tegn linje', StegUI.aktivt() === 'linje', StegUI.aktivt());
+      this.sjekk('aktivt steg er merket for skjermleseren',
+        (knapper().find(k => k.getAttribute('aria-current') === 'step') || {}).dataset?.stegId === 'linje');
+      this.sjekk('hjelpelinja sier hva man gjør', (id('steghjelp').textContent || '').length > 20, id('steghjelp').textContent);
+      this.sjekk('Tegn senterlinje vises i Tegn linje', synlig(id('verktoyTegn')));
+      this.sjekk('Rediger, Mål og Angre står alltid', synlig(id('verktoyFlytt')) && synlig(id('verktoyMaal')) && synlig(id('knappAngre')));
+      this.sjekk('«Neste» foreslår Høyder', synlig(id('stegNeste')) && /Høyder/.test(id('stegNeste').textContent), id('stegNeste').textContent);
+      const sisteKnapp = knapper()[knapper().length - 1];
+      this.sjekk('alle steg kan trykkes', knapper().every(k => !k.disabled));
+      sisteKnapp.click();
+      await this.vent(60);
+      this.sjekk('man kan hoppe rett til Rapport', StegUI.aktivt() === 'rapport', StegUI.aktivt());
+      this.sjekk('Tegn senterlinje er borte i Rapport', !synlig(id('verktoyTegn')));
+      this.sjekk('Rapport har store knapper for rapport og PDF',
+        [...id('stegsnarveier').querySelectorAll('button')].some(b => /Rapport/.test(b.textContent))
+        && [...id('stegsnarveier').querySelectorAll('button')].some(b => /PDF/.test(b.textContent)));
+      this.sjekk('«Neste» er borte på siste steg', !synlig(id('stegNeste')));
+      this.sjekk('et besøkt steg får hake', knapper()[0].classList.contains('besokt'));
+      knapper()[0].click();
+      await this.vent(40);
+      this.sjekk('og man kommer tilbake', StegUI.aktivt() === 'linje');
+
+      /* HVERT STEG MÅ HA NOE Å TRYKKE PÅ. Et steg som bare viser «alltid»-
+         raden, er et steg man ikke skjønner hva er til. */
+      const tomme = [];
+      const alleSteg = async (type) => {
+        for (const s of StegUI.STEG[StegUI.typeAv({ ubestemt: false, punkt: false, anlegg: App.anlegg() })]) {
+          StegUI.tilSteg(s.id);
+          await this.vent(20);
+          const eget = [...document.querySelectorAll('.stegpanel [data-steg]')]
+            .filter(e => synlig(e) && e.dataset.steg.split(/\s+/).includes(s.id)).length;
+          const snar = [...id('stegsnarveier').querySelectorAll('button')].filter(synlig).length;
+          if (eget + snar === 0) tomme.push(type + '/' + s.id);
+        }
+      };
+      await alleSteg('veg');
+
+      /* STEGBYTTE ENDRER INGENTING. Det er regelen om knapper, ikke
+         automatikk: ingen høyde, ingen linje, ingen masse flytter seg fordi
+         man ser på et annet steg. */
+      const a = App.anlegg();
+      a.ip.push({ lat: 58.1412, lon: 7.0705 }, { lat: 58.1420, lon: 7.0720 });
+      const anleggFoer = JSON.stringify(a);
+      for (const s of StegUI.STEG.veg) { StegUI.tilSteg(s.id); await this.vent(20); }
+      this.sjekk('stegbytte endrer ingenting i anlegget', JSON.stringify(App.anlegg()) === anleggFoer);
+      StegUI.tilSteg('masser');
+
+      // et røranlegg ved siden av vegen
+      const r = App.nyttAnlegg('ror', 'Prøverør');
+      App.P.anlegg.push(r);
+      App.byttAnlegg(r.id);
+      await this.vent(80);
+      this.sjekk('rør fra fil har fire steg', JSON.stringify(stegIder()) === '["hent","rett","groft","rapport"]', stegIder().join(','));
+      this.sjekk('bytte anlegg gir gyldig steg', StegUI.STEG.ror.some(s => s.id === StegUI.aktivt()), StegUI.aktivt());
+      StegUI.tilSteg('hent');
+      await this.vent(30);
+      this.sjekk('Importer rør vises i Hent', synlig(id('verktoyRorImport')));
+      StegUI.tilSteg('rett');
+      await this.vent(30);
+      this.sjekk('✂ Bryt vises i Rett opp', synlig(id('verktoyRorBryt')));
+      id('verktoyRorBryt').click();
+      await this.vent(30);
+      const modusFoer = Kart.modus;
+      StegUI.tilSteg('groft');
+      await this.vent(30);
+      this.sjekk('✂ Bryt er borte i Grøft', !synlig(id('verktoyRorBryt')));
+      this.sjekk('stegbytte slår av verktøyet', modusFoer !== 'rediger' && Kart.modus === 'rediger', modusFoer + ' → ' + Kart.modus);
+      this.sjekk('Grøft på strekning vises i Grøft', synlig(id('verktoyGroftStrekning')));
+      await alleSteg('ror');
+      App.byttAnlegg(App.P.anlegg[0].id);
+      await this.vent(80);
+      this.sjekk('tilbake på vegen står man der man var', StegUI.aktivt() === 'masser', StegUI.aktivt());
+
+      // Makin: punktene er låst, og det er Makin-knappen som henter
+      const m = App.nyttAnlegg('ror', 'Prøve-Makin');
+      m.ror.makin = { prosjekt: 'prove' };
+      App.P.anlegg.push(m);
+      App.byttAnlegg(m.id);
+      StegUI.tilSteg('hent');
+      await this.vent(60);
+      this.sjekk('Makin-anlegget henter med Makin-knappen', synlig(id('verktoyRorMakin')) && !synlig(id('verktoyRorImport')));
+
+      for (const [type, navn] of [['rorplan', 'Prøveplan'], ['rorskisse', 'Prøveskisse'], ['tomt', 'Prøvetomt'], ['tin', 'Prøveterreng']]) {
+        const x = App.nyttAnlegg(type, navn);
+        App.P.anlegg.push(x);
+        App.byttAnlegg(x.id);
+        await this.vent(60);
+        await alleSteg(type);
+      }
+      this.sjekk('hvert steg har minst ett synlig verktøy eller en snarvei', tomme.length === 0, tomme.join(', ') || 'alle har');
+
+      // ☰-menyen
+      id('knappMeny').click();
+      await this.vent(40);
+      this.sjekk('☰ åpner menyen, og Rapport ligger der', synlig(id('toppmeny')) && id('toppmeny').contains(id('knappRapport')));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await this.vent(40);
+      this.sjekk('Escape lukker menyen', !synlig(id('toppmeny')));
+
+      /* 44 PX I HVERT STEG. Samme måling som i `panelhoder`, men for hvert
+         steg, siden hvert steg viser andre knapper. */
+      const fForer = document.documentElement.getAttribute('data-peker');
+      document.documentElement.setAttribute('data-peker', 'grov');
+      const smaa = [];
+      try {
+        for (const anl of [App.P.anlegg[0], r]) {
+          App.byttAnlegg(anl.id);
+          await this.vent(60);
+          for (const s of StegUI.STEG[StegUI.typeAv({ ubestemt: false, punkt: false, anlegg: anl })]) {
+            StegUI.tilSteg(s.id);
+            await this.vent(30);
+            for (const e of document.querySelectorAll('.stegpanel button, .stegpanel input, .stegpanel select, .stegpanel label, .topp button, .topp input')) {
+              if (!synlig(e)) continue;
+              if (e.tagName === 'INPUT' && e.type === 'checkbox') continue;
+              const b = e.getBoundingClientRect();
+              if (b.width < 2 || b.height < 2) continue;
+              if (b.height < 43.5 || b.width < 43.5) smaa.push(s.id + ':' + (e.id || e.className) + ' ' + Math.round(b.width) + '×' + Math.round(b.height));
+            }
+          }
+        }
+      } finally {
+        document.documentElement.setAttribute('data-peker', fForer || 'fin');
+      }
+      this.sjekk('44 px i hvert steg', smaa.length === 0, smaa.slice(0, 5).join(', ') || 'alle er store nok');
+    } finally {
+      await this._rorTilbake(foer);
+    }
+  },
+
   async panelhoder() {
     /* KARTET SKAL IKKE HA HODE I DET HELE TATT.
        Et panelhode er en 40 px stripe over hele bredden som ikke viser noe.
-       Over et kart er den unødvendig – det som dekkes kan panoreres fram – og
-       verktøyene ligger derfor PÅ kartet. En graf har ingen slik reserve, og
-       beholder sitt hode. */
+       Over et kart er den unødvendig – det som dekkes kan panoreres fram. En
+       graf har ingen slik reserve, og beholder sitt hode.
+       Verktøyene lå en stund PÅ kartet; med HM Grunnlag står de i stegpanelet
+       ved siden av, ett steg om gangen (se `steg`). */
     this.sjekk('kartet har ikke panelhode',
       !document.querySelector('.kartpanel .panelhode'));
-    this.sjekk('og verktøyene ligger på kartflaten',
-      !!document.querySelector('.kartflate .kartverktoy')
-      && !!document.getElementById('verktoyTegn'));
+    this.sjekk('stegets verktøy står i stegpanelet, det som alltid trengs på kartet',
+      !!document.querySelector('.kartpanel .stegpanel .kartverktoy')
+      && !!document.getElementById('verktoyTegn')
+      && !document.querySelector('.kartflate .stegverktoy')
+      && !!document.querySelector('.kartflate .alltidverktoy #verktoyFlytt'));
 
     const paneler = [...document.querySelectorAll('.panel')]
       .filter(p => p.offsetParent && p.querySelector('.panelhode'));

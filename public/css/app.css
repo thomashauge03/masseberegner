@@ -1589,28 +1589,111 @@ table.avvikliste tr.utenfor td { color: var(--data-skjaering); font-weight: 600;
 .topp .merke { flex: none; }
 .navnefelt { flex: 1 1 120px; min-width: 90px; width: auto; }
 .topp .knapperad { flex: none; }
-.status { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 900px) {
   /* Merket er logoen. Ordet ved sida er 87 px som seier det same. */
   .merke .navn, .hm-skrastrek { display: none; }
-  .status { flex-basis: 100%; margin-left: 0; text-align: left; max-width: none; }
 }
 
+/* Statusraden nederst: én linje, hele bredden, alltid synlig. */
+.statusrad {
+  flex: none; display: flex; align-items: center; min-height: 26px;
+  padding: 3px 12px; background: var(--flate-2); border-top: 2px solid var(--kant);
+}
+.statusrad .status {
+  flex: 1 1 auto; min-width: 0; margin: 0; max-width: none;
+  color: var(--blekk); font-size: 12.5px;
+}
+.statusrad .status::before { content: '▸ '; color: var(--hm-raud); font-weight: 700; }
 
-/* ── verktøyene på kartet ───────────────────────────────
-   Kartpanelets hode var 40 px som ikke viste noe. Verktøyene ligger nå nede til
-   venstre på kartet, lagvelgeren oppe til høyre, søket oppe til venstre.
-   Kartlerretet ved 1280 px gikk fra 144 til 188 px – 31 % mer – uten at
-   profilene mistet en piksel. */
-.kartverktoy {
+
+/* ── stegskallet: steglinja, stegpanelet og ☰ ───────────
+   Verktøyene lå en stund nede til venstre PÅ kartet, tjue knapper på rad.
+   Nå står de i et panel ved siden av kartet, ett steg om gangen – se StegUI.
+   Kartpanelet blir en rad: stegpanelet og kartflaten. Rutenettet i `.rute`
+   (og alle `stor-*`/`uten-side`-variantene) er det samme som før. */
+.kartpanel { flex-direction: row; }
+.stegpanel {
+  flex: 0 0 230px; min-width: 0; display: flex; flex-direction: column; gap: 8px;
+  background: var(--flate-2); border-right: 2px solid var(--kant);
+  padding: 10px; overflow-y: auto; overscroll-behavior: contain;
+}
+@media (max-width: 1200px) { .stegpanel { flex-basis: 210px; } }
+.steghjelp {
+  font-size: 12px; line-height: 1.45; color: var(--blekk-svak);
+  border-left: 3px solid var(--hm-raud); padding: 6px 8px;
+  background: color-mix(in srgb, var(--blekk) 4%, transparent);
+}
+.steghjelp:empty { display: none; }
+
+/* Stegets egne verktøy: store knapper i full bredde, én per rad. */
+.kartverktoy { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+.kartverktoy .verktoyknapp { justify-content: flex-start; text-align: left; padding: 7px 10px; font-size: 13px; }
+.stegverktoy:not(:has(> :not(.skjult):not([hidden]):not(input[type=file]):not(.skilje))) { display: none; }
+
+/* DET SOM ALLTID TRENGS, nede til venstre på kartet og alltid på samme sted.
+   Det sto først nederst i stegpanelet, men åtte knapper med naturlig bredde
+   ble fire rader der og tok halve panelet – stegets egne knapper måtte rulles
+   fram. På kartet er det én kort rad. */
+.alltidverktoy {
   position: absolute; left: 12px; bottom: 12px; z-index: 600;
-  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+  flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px;
   max-width: calc(100% - 24px);
   background: color-mix(in srgb, var(--flate-opp) 92%, transparent);
   border: 2px solid var(--kant-sterk);
-  padding: 4px; box-shadow: 3px 3px 0 0 rgba(0,0,0,.35);
+  padding: 4px; box-shadow: var(--skygge-hard);
 }
+.alltidverktoy .verktoyknapp { padding: 4px 8px; font-size: 12px; }
 .kartverktoy .skilje { width: 1px; align-self: stretch; background: var(--kant); margin: 0 2px; }
+
+/* STEGET BESTEMMER HVA SOM VISES. En knapp med `data-steg` vises bare i sine
+   steg; «alltid» vises alltid. `.skjult` (fra App.visAnleggsvelger) har
+   `!important` og vinner over begge – det som ikke finnes for typen, blir
+   borte uansett steg. `.alle-steg` er for prøvene. */
+.rute[data-steg-aktiv] .stegpanel [data-steg] { display: none; }
+.rute[data-steg-aktiv] .stegpanel [data-steg~="alltid"],
+.rute.alle-steg[data-steg-aktiv] .stegpanel [data-steg],
+.rute[data-steg-aktiv="linje"] .stegpanel [data-steg~="linje"],
+.rute[data-steg-aktiv="hoyder"] .stegpanel [data-steg~="hoyder"],
+.rute[data-steg-aktiv="mal"] .stegpanel [data-steg~="mal"],
+.rute[data-steg-aktiv="masser"] .stegpanel [data-steg~="masser"],
+.rute[data-steg-aktiv="rapport"] .stegpanel [data-steg~="rapport"],
+.rute[data-steg-aktiv="tomt"] .stegpanel [data-steg~="tomt"],
+.rute[data-steg-aktiv="hent"] .stegpanel [data-steg~="hent"],
+.rute[data-steg-aktiv="rett"] .stegpanel [data-steg~="rett"],
+.rute[data-steg-aktiv="groft"] .stegpanel [data-steg~="groft"],
+.rute[data-steg-aktiv="trase"] .stegpanel [data-steg~="trase"],
+.rute[data-steg-aktiv="kummer"] .stegpanel [data-steg~="kummer"],
+.rute[data-steg-aktiv="terreng"] .stegpanel [data-steg~="terreng"],
+.rute[data-steg-aktiv="punkter"] .stegpanel [data-steg~="punkter"] { display: flex; }
+
+.stegsnarveier { display: flex; flex-direction: column; gap: 5px; }
+.stegsnarveier:empty { display: none; }
+.stegsnarvei { text-align: left; }
+.stegneste .knapp { width: 100%; }
+
+/* Steglinja i toppen: nummer i en firkant, rød strek under det aktive. */
+.steglinje { display: flex; align-items: stretch; gap: 2px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.steglinje::-webkit-scrollbar { display: none; }
+.stegknapp {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  background: transparent; border: 0; border-bottom: 3px solid transparent;
+  color: var(--blekk-svak); padding: 6px 9px 4px; cursor: pointer;
+  font-family: var(--skrift-tittel); font-weight: 700; font-size: 14px;
+  letter-spacing: .05em; text-transform: uppercase;
+}
+.stegknapp:hover { color: var(--blekk); }
+.stegknapp[aria-current="step"] { color: var(--blekk); border-bottom-color: var(--hm-raud); }
+.stegnr {
+  display: inline-grid; place-items: center; width: 19px; height: 19px;
+  border: 2px solid currentColor; font-size: 11px; letter-spacing: 0; line-height: 1;
+}
+.stegknapp.besokt .stegnr { background: var(--blekk-svak); border-color: var(--blekk-svak); color: var(--flate); }
+.stegknapp[aria-current="step"] .stegnr { background: var(--hm-raud); border-color: var(--hm-raud); color: #fff; }
+
+/* ☰: Ny, Åpne, Rapport og PDF i en meny under knappen. */
+.toppmeny { min-width: 180px; }
+.toppmeny .knapp { width: 100%; text-align: left; }
+html[data-peker="grov"] .stegknapp { min-height: 44px; }
 .kartutvid {
   position: absolute; top: 12px; right: 122px; z-index: 600;
   background: var(--flate-opp); border: 2px solid var(--kant-sterk);

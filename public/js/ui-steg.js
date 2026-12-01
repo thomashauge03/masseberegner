@@ -92,6 +92,7 @@ const StegUI = {
         snarveier: ['kall:TinUI.velgFil'],
         hjelp: 'Hent de innmålte terrengpunktene fra en LandXML-, KOF- eller SOSI-fil.' },
       { id: 'terreng', navn: 'Se terrenget', panel: 'tin',
+        snarveier: ['klikk:tinVisTabell', 'klikk:tinVis3d'],
         hjelp: 'Se punktene i tabellen under kartet, eller terrenget i 3D før og etter.' },
       { id: 'rapport', navn: 'Rapport', fane: 'eksport',
         snarveier: ['klikk:knappRapport', 'klikk:knappPdf', 'fane:eksport'],
@@ -99,6 +100,7 @@ const StegUI = {
     ],
     punkt: [
       { id: 'punkter', navn: 'Punkter',
+        snarveier: ['klikk:verktoyStikk', 'klikk:verktoyStikkSkriv'],
         hjelp: 'Klikk i kartet der du vil ha et punkt, eller skriv inn nord, øst og høyde. Trykk på et punkt for å kopiere det.' }
     ]
   },
@@ -134,7 +136,251 @@ const StegUI = {
   gyldig(type, id) {
     const s = this.STEG[type] || [];
     return s.some(x => x.id === id) ? id : this.startsteg(type, false);
+  },
+
+  /* ══ Skjermdelen – bare i nettleseren ═══════════════════════════════ */
+
+  /* HVILKET STEG MAN STÅR PÅ, HUSKES PER ANLEGG – OG BARE I MINNET.
+     Står man i Masser på vegen og går over til rørene, skal man komme
+     tilbake til Masser. Men det er ikke en del av prosjektet: det lagres ikke
+     i fila, og et åpnet prosjekt starter der det er naturlig. */
+  _aktivt: {},
+  _besokt: {},
+  _type: null,
+  _app: null,
+
+  /** Har anlegget noe i seg – en linje, en tomt, rør eller punkter? Da starter man på steg nr. 2. */
+  _harInnhold(a) {
+    if (!a) return false;
+    return (a.ip && a.ip.length > 0)
+      || !!(a.tomt && a.tomt.punkter && a.tomt.punkter.length)
+      || !!(a.tin && a.tin.punkter && a.tin.punkter.length)
+      || !!(a.ror && a.ror.punkter && a.ror.punkter.length)
+      || !!(a.ror && a.ror.plan && a.ror.plan.traseer && a.ror.plan.traseer.length);
+  },
+
+  _tilstand(app) {
+    const P = app.P || {};
+    const punkt = (typeof Kart !== 'undefined' && Kart.modus === 'settPunkt')
+      || !!(P.stikkpunkter && P.stikkpunkter.length);
+    return { ubestemt: !!P.ubestemt, punkt, anlegg: app.anlegg ? app.anlegg() : null };
+  },
+
+  _anleggId(app) { const a = app.anlegg && app.anlegg(); return a ? a.id : '–'; },
+
+  /** Steget man står på nå, eller null når det ikke er noen steg. */
+  aktivt() {
+    if (!this._app || !this._type) return null;
+    return this._aktivt[this._anleggId(this._app)] || null;
+  },
+
+  /** Stegdataen for steget man står på. */
+  _steg() {
+    const id = this.aktivt();
+    return (this.STEG[this._type] || []).find(s => s.id === id) || null;
+  },
+
+  /**
+   * Tegner steglinja og stegpanelet på nytt for anlegget som er valgt.
+   * Kalles fra App.visAnleggsvelger(), altså hver gang anlegget eller typen
+   * kan ha endret seg. Den bytter ALDRI fane eller verktøy – det gjør bare
+   * tilSteg(), når brukeren trykker.
+   */
+  oppdater(app) {
+    if (typeof document === 'undefined') return;
+    this._app = app;
+    const rute = document.querySelector('.rute');
+    const linje = document.getElementById('steglinje');
+    if (!rute || !linje) return;
+    const t = this._tilstand(app);
+    const type = this.typeAv(t);
+    this._type = type;
+    if (!type) {
+      /* FØRSTEVALGET ER DET ENESTE VALGET. Stegpanelet viser bare raden som
+         alltid står, og «Hva skal du regne på?» ligger over kartet. */
+      linje.classList.add('skjult');
+      rute.dataset.stegType = '';
+      rute.dataset.stegAktiv = 'ingen';
+      this._fyllPanel(null);
+      return;
+    }
+    const aId = this._anleggId(app);
+    const forrige = this._aktivt[aId];
+    const steg = forrige ? this.gyldig(type, forrige) : this.startsteg(type, this._harInnhold(t.anlegg));
+    this._aktivt[aId] = steg;
+    const besokt = this._besokt[aId] || (this._besokt[aId] = new Set());
+    besokt.add(steg);
+
+    rute.dataset.stegType = type;
+    rute.dataset.stegAktiv = steg;
+    linje.classList.remove('skjult');
+    const liste = this.STEG[type];
+    linje.innerHTML = '';
+    liste.forEach((s, i) => {
+      const k = document.createElement('button');
+      k.type = 'button';
+      k.className = 'stegknapp' + (besokt.has(s.id) && s.id !== steg ? ' besokt' : '');
+      k.dataset.stegId = s.id;
+      k.title = s.hjelp;
+      if (s.id === steg) k.setAttribute('aria-current', 'step');
+      const nr = document.createElement('span');
+      nr.className = 'stegnr';
+      nr.textContent = besokt.has(s.id) && s.id !== steg ? '✓' : String(i + 1);
+      const navn = document.createElement('span');
+      navn.className = 'stegnavn';
+      navn.textContent = s.navn;
+      k.append(nr, navn);
+      k.onclick = () => this.tilSteg(s.id);
+      linje.appendChild(k);
+    });
+    this._fyllPanel(liste.find(s => s.id === steg), liste);
+  },
+
+  /** Hjelpelinja, snarveiene og «Neste» i stegpanelet. */
+  _fyllPanel(steg, liste) {
+    const hjelp = document.getElementById('steghjelp');
+    const snar = document.getElementById('stegsnarveier');
+    const neste = document.getElementById('stegNeste');
+    if (hjelp) hjelp.textContent = steg ? steg.hjelp : '';
+    if (hjelp) hjelp.classList.toggle('skjult', !steg);
+    if (snar) {
+      snar.innerHTML = '';
+      for (const s of (steg && steg.snarveier) || []) {
+        const b = this._snarvei(s);
+        if (b) snar.appendChild(b);
+      }
+    }
+    if (neste) {
+      const i = steg && liste ? liste.indexOf(steg) : -1;
+      const n = i >= 0 ? liste[i + 1] : null;
+      neste.classList.toggle('skjult', !n);
+      if (n) {
+        neste.textContent = 'Neste: ' + n.navn + ' →';
+        neste.onclick = () => this.tilSteg(n.id);
+      }
+    }
+  },
+
+  /* SNARVEIENE ER IKKE NYE KNAPPER MED NY KODE. De trykker på knappen som
+     finnes (`klikk:`), tar fram fanen (`fane:`) eller kaller funksjonen som
+     finnes (`kall:`). Finnes ikke målet for denne typen, vises ingen snarvei. */
+  _snarvei(spec) {
+    const [art, mal] = spec.split(':');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'knapp stegsnarvei';
+    if (art === 'klikk') {
+      const k = document.getElementById(mal);
+      if (!k || k.classList.contains('skjult')) return null;
+      b.textContent = ({ knappRapport: '📄 Rapport', knappPdf: '📄 PDF',
+        tinVisTabell: '▦ Punkttabellen', tinVis3d: '⛰ Terrenget i 3D' })[mal] || k.textContent.trim();
+      b.title = k.title || '';
+      b.dataset.for = mal;
+      b.onclick = () => k.click();
+    } else if (art === 'fane') {
+      const f = document.querySelector(`.fane[data-fane="${mal}"]`);
+      if (!f || f.classList.contains('skjult')) return null;
+      b.textContent = f.textContent.trim() + ' ›';
+      b.title = 'Vis fanen «' + f.textContent.trim() + '» i sidepanelet';
+      b.dataset.fane = mal;
+      b.onclick = () => { if (this._app) this._app.visFane(mal); this._visSide(); };
+    } else if (art === 'kall') {
+      /* Modulene er `const` på toppnivå og står derfor ikke på `window` –
+         hver funksjon en snarvei kan kalle, står her med navnet sitt. */
+      const KALL = {
+        'TinUI.velgFil': ['📂 Hent punkter fra fil', () => typeof TinUI !== 'undefined' && TinUI.velgFil()]
+      };
+      const k = KALL[mal];
+      if (!k) return null;
+      b.textContent = k[0];
+      b.onclick = k[1];
+    } else return null;
+    return b;
+  },
+
+  /** Et fanevalg skal synes: står sidepanelet skjult, kommer det fram. */
+  _visSide() {
+    const rute = document.querySelector('.rute');
+    if (!rute) return;
+    const smal = window.matchMedia && window.matchMedia('(max-width: 1000px)').matches;
+    if (smal ? !rute.classList.contains('med-side') : rute.classList.contains('uten-side')) {
+      const k = document.getElementById('knappSidepanel');
+      if (k) k.click();
+    }
+  },
+
+  /**
+   * Brukeren trykker på et steg. Dette er alt et stegbytte gjør: verktøyet
+   * som er i bruk slås av (som Esc), fanen til steget tas fram, profilskuffen
+   * åpnes når steget har et panel – og panelet tegnes på nytt. Ingenting i
+   * prosjektet endres.
+   */
+  tilSteg(id) {
+    const app = this._app || (typeof App !== 'undefined' ? App : null);
+    if (!app) return;
+    this._app = app;
+    if (!this._type) this._type = this.typeAv(this._tilstand(app));
+    if (!this._type) return;
+    const steg = this.gyldig(this._type, id);
+    const aId = this._anleggId(app);
+    if (typeof Kart !== 'undefined' && Kart.modus !== 'rediger') Kart.settModus('rediger');
+    this._aktivt[aId] = steg;
+    (this._besokt[aId] || (this._besokt[aId] = new Set())).add(steg);
+    const s = this.STEG[this._type].find(x => x.id === steg);
+    if (s && s.fane) {
+      const f = document.querySelector(`.fane[data-fane="${s.fane}"]`);
+      if (f && !f.classList.contains('skjult')) app.visFane(s.fane);
+    }
+    if (s && s.panel) this._apnePanel(s.panel);
+    this.oppdater(app);
+  },
+
+  /** Profilskuffen – se Task 5. Her ennå ingenting. */
+  _apnePanel() {},
+
+  /** Under prøvene: vis alle knappene, uansett steg. Prøvene som ikke handler om stegene, klikker i alt. */
+  visAlle(paa) {
+    const rute = document.querySelector('.rute');
+    if (rute) rute.classList.toggle('alle-steg', !!paa);
+  },
+
+  /* ☰-MENYEN. Samme oppførsel som Vis-menyene i 3D: legger seg under knappen
+     (eller over, når det ikke er plass), lukkes ved klikk utenfor og ved Esc –
+     og her også når man har valgt noe i den. */
+  _kobleMeny() {
+    const knapp = document.getElementById('knappMeny');
+    const panel = document.getElementById('toppmeny');
+    if (!knapp || !panel || knapp._koblet) return;
+    knapp._koblet = true;
+    const plasser = () => {
+      const k = knapp.getBoundingClientRect();
+      panel.style.left = '0px'; panel.style.top = '0px';
+      const b = panel.offsetWidth;
+      panel.style.top = (k.bottom + 5) + 'px';
+      panel.style.left = Math.max(8, Math.min(k.right - b, window.innerWidth - b - 8)) + 'px';
+    };
+    const sett = pa => {
+      panel.classList.toggle('skjult', !pa);
+      knapp.setAttribute('aria-expanded', pa ? 'true' : 'false');
+      if (pa) plasser();
+    };
+    knapp.addEventListener('click', e => { e.stopPropagation(); sett(panel.classList.contains('skjult')); });
+    panel.addEventListener('click', e => { if (e.target.closest('button')) sett(false); });
+    document.addEventListener('click', e => {
+      if (!panel.classList.contains('skjult') && !panel.contains(e.target) && e.target !== knapp) sett(false);
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') sett(false); });
+    window.addEventListener('resize', () => { if (!panel.classList.contains('skjult')) plasser(); });
+  },
+
+  init() {
+    this._kobleMeny();
   }
 };
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => StegUI.init());
+  else StegUI.init();
+}
 
 if (typeof module !== 'undefined') module.exports = StegUI;
