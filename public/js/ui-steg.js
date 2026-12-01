@@ -335,8 +335,41 @@ const StegUI = {
     this.oppdater(app);
   },
 
-  /** Profilskuffen – se Task 5. Her ennå ingenting. */
-  _apnePanel() {},
+  /** Et steg som handler om en profil, åpner skuffen. */
+  _apnePanel() { this.skuff(true); },
+
+  /* PROFILENE LIGGER I EN SKUFF UNDER KARTET.
+     Lukket er bare panelhodene igjen – med knappene i dem – og kartet får
+     plassen. Det er brukeren som lukker den; et steg kan bare åpne den.
+     ⤢ (stor visning) virker som før, også med lukket skuff. */
+  skuff(apen) {
+    const rute = document.querySelector('.rute');
+    if (!rute) return;
+    const var_ = !rute.classList.contains('skuff-lukket');
+    rute.classList.toggle('skuff-lukket', !apen);
+    for (const k of document.querySelectorAll('.skuffknapp')) {
+      k.setAttribute('aria-expanded', apen ? 'true' : 'false');
+      k.textContent = apen ? '▾' : '▴';
+      k.title = apen ? 'Fell sammen profilene – gi kartet plassen' : 'Vis profilene igjen';
+    }
+    // lerretene måler seg selv på nytt når vinduet sier fra
+    if (var_ !== !!apen && typeof window !== 'undefined') window.dispatchEvent(new Event('resize'));
+  },
+
+  _lagSkuffknapper() {
+    for (const hode of document.querySelectorAll('.profilpanel > .panelhode, .tverrpanel > .panelhode, '
+      + '.tomtpanel > .panelhode, .rorpanel > .panelhode, .tinpanel > .panelhode')) {
+      if (hode.querySelector('.skuffknapp')) continue;
+      const k = document.createElement('button');
+      k.type = 'button';
+      k.className = 'skuffknapp';
+      k.setAttribute('aria-expanded', 'true');
+      k.textContent = '▾';
+      k.title = 'Fell sammen profilene – gi kartet plassen';
+      k.onclick = () => this.skuff(document.querySelector('.rute').classList.contains('skuff-lukket'));
+      hode.insertBefore(k, hode.firstChild);
+    }
+  },
 
   /** Under prøvene: vis alle knappene, uansett steg. Prøvene som ikke handler om stegene, klikker i alt. */
   visAlle(paa) {
@@ -375,6 +408,7 @@ const StegUI = {
 
   init() {
     this._kobleMeny();
+    this._lagSkuffknapper();
   }
 };
 

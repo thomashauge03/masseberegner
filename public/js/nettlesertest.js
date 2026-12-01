@@ -5008,7 +5008,46 @@ const Nettlesertest = {
         document.documentElement.setAttribute('data-peker', fForer || 'fin');
       }
       this.sjekk('44 px i hvert steg', smaa.length === 0, smaa.slice(0, 5).join(', ') || 'alle er store nok');
+
+      /* PROFILENE LIGGER I EN SKUFF. Den kan felles sammen når man jobber i
+         kartet, og steget som handler om profilen åpner den. Et steg som ikke
+         gjør det, lar skuffen være slik brukeren satte den. */
+      App.byttAnlegg(App.P.anlegg[0].id);
+      await this.vent(60);
+      const rute = document.querySelector('.rute');
+      const kartH = () => document.querySelector('.kartflate').getBoundingClientRect().height;
+      StegUI.tilSteg('linje');
+      StegUI.skuff(true);
+      await this.vent(80);
+      const aapen = kartH();
+      StegUI.skuff(false);
+      await this.vent(80);
+      this.sjekk('skuffen kan lukkes', rute.classList.contains('skuff-lukket'));
+      this.sjekk('lukket skuff gir kartet plassen', kartH() - aapen >= 100, Math.round(aapen) + ' → ' + Math.round(kartH()) + ' px');
+      const hode = document.querySelector('.profilpanel .panelhode');
+      this.sjekk('panelhodet står med lukket skuff, på én rad',
+        synlig(hode) && hode.getBoundingClientRect().height <= 48, hode && Math.round(hode.getBoundingClientRect().height) + ' px');
+      const knapp = document.querySelector('.profilpanel .skuffknapp');
+      this.sjekk('hodet har en knapp som åpner skuffen', synlig(knapp) && knapp.getAttribute('aria-expanded') === 'false');
+      StegUI.tilSteg('rapport');
+      await this.vent(40);
+      this.sjekk('et steg uten profil lar skuffen være', rute.classList.contains('skuff-lukket'));
+      StegUI.tilSteg('hoyder');
+      await this.vent(80);
+      this.sjekk('Høyder åpner skuffen', !rute.classList.contains('skuff-lukket'));
+      this.sjekk('    og tar fram Høyder-fanen', !!document.querySelector('.fane.aktiv[data-fane="hoyder"]'));
+      StegUI.skuff(false);
+      document.querySelector('.profilpanel [data-utvid="profil"]').click();
+      await this.vent(80);
+      this.sjekk('⤢ viser profilen også med lukket skuff',
+        synlig(document.querySelector('.profilpanel .panelinnhold, .profilpanel canvas, .profilpanel svg')));
+      document.querySelector('.profilpanel [data-utvid="profil"]').click();
+      await this.vent(40);
+      knapp.click();
+      await this.vent(60);
+      this.sjekk('knappen i hodet åpner skuffen igjen', !rute.classList.contains('skuff-lukket') && knapp.getAttribute('aria-expanded') === 'true');
     } finally {
+      if (typeof StegUI !== 'undefined' && StegUI.skuff) StegUI.skuff(true);
       await this._rorTilbake(foer);
     }
   },

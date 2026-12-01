@@ -1690,6 +1690,28 @@ table.avvikliste tr.utenfor td { color: var(--data-skjaering); font-weight: 600;
 .stegknapp.besokt .stegnr { background: var(--blekk-svak); border-color: var(--blekk-svak); color: var(--flate); }
 .stegknapp[aria-current="step"] .stegnr { background: var(--hm-raud); border-color: var(--hm-raud); color: #fff; }
 
+/* ── profilskuffen ──────────────────────────────────────
+   Lukket står bare panelhodene igjen, og kartet får resten. Ikke når et panel
+   er gjort stort med ⤢ – da er det det man vil se. */
+.skuffknapp {
+  flex: none; background: none; border: 0; color: var(--blekk-svak); cursor: pointer;
+  font-size: 14px; line-height: 1; padding: 2px 6px; margin-left: -4px;
+}
+.skuffknapp:hover { color: var(--hm-raud); }
+html[data-peker="grov"] .skuffknapp { min-width: 44px; min-height: 44px; }
+.rute.skuff-lukket:not(.stor-kart):not(.stor-profil):not(.stor-tverr):not(.stor-tomt):not(.stor-ror):not(.stor-tin) {
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+.rute.skuff-lukket.tomtemodus:not(.stor-kart):not(.stor-tomt),
+.rute.skuff-lukket.rormodus:not(.stor-kart):not(.stor-ror),
+.rute.skuff-lukket.tinmodus:not(.stor-kart):not(.stor-tin) {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.rute.skuff-lukket:not(.stor-profil):not(.stor-tverr):not(.stor-tomt):not(.stor-ror):not(.stor-tin)
+  .panel:not(.kartpanel):not(.sidepanel) > :not(.panelhode) { display: none; }
+.rute.skuff-lukket:not(.stor-profil):not(.stor-tverr):not(.stor-tomt):not(.stor-ror):not(.stor-tin)
+  .panel:not(.kartpanel):not(.sidepanel) > .panelhode { max-height: none; }
+
 /* ☰: Ny, Åpne, Rapport og PDF i en meny under knappen. */
 .toppmeny { min-width: 180px; }
 .toppmeny .knapp { width: 100%; text-align: left; }
