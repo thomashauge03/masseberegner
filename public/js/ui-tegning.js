@@ -911,13 +911,34 @@ const TegningUI = {
     } catch (e) { return []; }
     if (!kandidater.length) return [];
     const brukt = new Set(Array.from(valg.behold || [], String));
-    try {
-      const liste = await Lager.liste();
-      if (!Lager._dbSvarte) return [];
+    const merk = d => { for (const t of (d && d.tegninger) || []) if (t && t.id != null) brukt.add(String(t.id)); };
+    /** Alle prosjektene i lista; `false` når ett av dem ikke kom (da slettes ingenting). */
+    const samle = async (liste, hent) => {
       for (const p of liste) {
-        const d = await Lager.hent(p.navn);
-        if (!d) return [];                       // sto i lista, men kom ikke
-        for (const t of d.tegninger || []) if (t && t.id != null) brukt.add(String(t.id));
+        const d = await hent(p.navn);
+        if (!d) return false;                    // sto i lista, men kom ikke
+        merk(d);
+      }
+      return true;
+    };
+    try {
+      /* FELLESBASEN PÅ: de lokale prosjektene er sikkerhetskopien og blir
+         liggende – tegningene deres også. Da teller BÅDE det lokale lageret,
+         alle radene i den lokale kopien av fellesbasen (også andre brukeres
+         usendte) og fellesbasens liste. Uten nett er fellesbasens liste ikke
+         hel, og da slettes ingenting. */
+      if (Lager.felles) {
+        if ((typeof Innlogging !== 'undefined' && Innlogging.utenNett)
+          || (typeof navigator !== 'undefined' && navigator.onLine === false)) return [];
+        const lokale = await Lager._liste();
+        if (!Lager._dbSvarte) return [];
+        if (!await samle(lokale, n => Lager._hent(n))) return [];
+        for (const r of await Fellesbuffer.alle()) merk(r.data);
+        if (!await samle(await Lager.liste(), n => Lager.hent(n))) return [];
+      } else {
+        const liste = await Lager.liste();
+        if (!Lager._dbSvarte) return [];
+        if (!await samle(liste, n => Lager.hent(n))) return [];
       }
     } catch (e) { return []; }
     /* Det som står oppe NÅ – leses på nytt rett før hver sletting: en fil kan

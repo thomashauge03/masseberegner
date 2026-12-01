@@ -7901,6 +7901,7 @@ const App = {
 
   async lagre() {
     const navn = document.getElementById('prosjektnavn').value.trim() || 'Uten navn';
+    this._konfliktLukket = null;   // Lagre er stedet der en lukket konflikt velges
 
     /* Skriver man et navn som alt er i bruk av et ANNET prosjekt, er det som
        regel ikke meningen a slette det. Uten dette spørsmalet forsvant det
@@ -7974,7 +7975,12 @@ const App = {
    * Autolagringen står så lenge dialogen er oppe (`_konfliktApen`).
    */
   async losKonflikt(navn, k) {
+    /* Én dialog om gangen. To lagringer som var på vei samtidig, får samme
+       konflikt; den andre skal ikke legge en ny dialog over den første (den
+       første ville da aldri blitt svart). Valget i den åpne gjelder begge. */
+    if (this._konfliktApen) return;
     this._konfliktApen = navn;
+    this._konfliktLukket = null;
     const felt = document.getElementById('prosjektnavn');
     const bliKopi = svar => {
       this.P.navn = svar.navn;
@@ -8005,6 +8011,8 @@ const App = {
         bliKopi(svar);
         this.status(`Gjenopprettet «${svar.navn}» med dine endringer`);
       } else {
+        // autolagringen tar ikke dialogen opp igjen etter hver endring – det gjør Lagre
+        this._konfliktLukket = navn;
         this.status(`Ikke lagret – «${navn}» er endret av en annen. Trykk Lagre for å velge.`);
       }
     } catch (e) {
@@ -8015,6 +8023,7 @@ const App = {
     }
   },
   _konfliktApen: null,
+  _konfliktLukket: null,     // navnet der konfliktdialogen ble lukket uten valg
 
   /* ---------------- lagres av seg selv ----------------
      En prosjektfil holder det som ble lagret. Den kan ikke holde det man
@@ -8069,7 +8078,19 @@ const App = {
     this._autolagring = setTimeout(() => this.autolagre(), 2000);
   },
 
-  async autolagre() {
+  /* Én autolagring om gangen: en ny som kommer mens den forrige sender, venter
+     på den i stedet for å sende det samme ved siden av. */
+  autolagre() {
+    if (this._autolagrer) return this._autolagrer;
+    const p = this._autolagre();
+    this._autolagrer = p;
+    const ferdig = () => { if (this._autolagrer === p) this._autolagrer = null; };
+    p.then(ferdig, ferdig);
+    return p;
+  },
+  _autolagrer: null,
+
+  async _autolagre() {
     if (this.autolagringPause > 0) return;
     // en konflikt venter på brukerens valg – da lagres det ikke ved siden av
     if (this._konfliktApen) return;
@@ -8080,6 +8101,8 @@ const App = {
     const navn = String(this.P.navn || '').trim();
     // et prosjekt uten navn har brukeren ikke bestemt seg for enna
     if (!navn || navn === 'Nytt prosjekt') return;
+    // konfliktdialogen ble lukket uten valg: venter på Lagre, ikke på neste endring
+    if (this._konfliktLukket === navn) return;
     /* Her sto `!(this.P.ip || []).length`. En tomt har ingen knekkpunkt, så
        P.ip er alltid tom og autolagringen returnerte alltid tidlig – på en tomt
        lagret den bokstavelig talt aldri. `harUlagret()` hadde nøyaktig samme

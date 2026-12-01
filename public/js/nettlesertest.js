@@ -388,7 +388,7 @@ const Nettlesertest = {
 
     const b = {
       nede: false, tilgang: true, utlopt: false,
-      innlogget: null, sist: null,
+      innlogget: null, sist: null, forLagre: null,
       _sjekk() {
         if (b.nede) throw new TypeError('Failed to fetch');
         if (b.utlopt) throw Object.assign(new Error('JWT expired'), { status: 401, code: 'PGRST301' });
@@ -430,6 +430,7 @@ const Nettlesertest = {
         b._sjekk();
         const epost = b._epost();
         lager.kall.push({ hva: 'lagre', epost, navn, forventet });
+        if (b.forLagre) await b.forLagre();      // en prøve holder svaret igjen
         const lev = levende(navn);
         if (forventet == null) {
           if (lev) return konflikt(lev, null);
@@ -529,7 +530,8 @@ const Nettlesertest = {
     const foer = {
       felles: Lager.felles, P: App.P ? JSON.stringify(App.P) : null,
       aapnetSom: App._aapnetSom, lagretSom: App._lagretSom, felt: felt.value,
-      bekreft: App.bekreft, apne: App.apne, lastNed: Lager.lastNed, liste: Lager._liste
+      bekreft: App.bekreft, apne: App.apne, lastNed: Lager.lastNed, liste: Lager._liste,
+      eksporterAlle: Lager.eksporterAlle, konflikt: Innlogging.konflikt, pause: App.autolagringPause
     };
     let apnet = false;
     App.apne = function (...a) { apnet = true; return foer.apne.apply(this, a); };
@@ -568,6 +570,9 @@ const Nettlesertest = {
       App.apne = foer.apne;
       Lager.lastNed = foer.lastNed;
       Lager._liste = foer.liste;
+      Lager.eksporterAlle = foer.eksporterAlle;
+      Innlogging.konflikt = foer.konflikt;
+      App.autolagringPause = foer.pause;
       for (const p of await foer.liste.call(Lager)) {
         if (String(p.navn).startsWith(prefiks)) await Lager._slett(p.navn);
       }
@@ -647,10 +652,13 @@ const Nettlesertest = {
       App._aapnetSom = navn;              // navnet er prosjektets: rett til lagringen
       base.tilgang = false;
       const lagring = App.lagre();
+      const pauseFoer = App.autolagringPause;
       await this.ventTil(() => this.dialogTekst().includes('ikke lenger tilgang'));
       this.sjekk('tilgang fjernet midt i økta: beskjed om usendte endringer',
         this.dialogTekst().includes('Du har ikke lenger tilgang til HM Grunnlag. Du har endringer som ikke er sendt – last dem ned som fil først.'),
         this.dialogTekst());
+      // en endring i det åpne prosjektet som ikke er lagret ennå, skal også med i fila
+      App.P._prove = 'siste endring';
       const lastNed = this.knappMedTekst(document.getElementById('dialoginnhold'), 'Last ned fila');
       if (lastNed) lastNed.click();
       await this.ventTil(() => side() && side().textContent.includes('Du har ikke tilgang'));
@@ -663,10 +671,43 @@ const Nettlesertest = {
         !!fil && fil.massekalk === 1 && Array.isArray(fil.prosjekter)
         && fil.prosjekter.some(p => p.navn === navn) && fil.prosjekter.some(p => p.navn === prefiks + 'usendt'),
         fil ? fil.prosjekter.map(p => p.navn).join(', ') : 'ingen fil');
+      this.sjekk('  og det åpne prosjektets ulagrede endring er med',
+        !!fil && fil.prosjekter.filter(p => p.navn === navn).length === 1
+        && fil.prosjekter.find(p => p.navn === navn)._prove === 'siste endring',
+        fil ? JSON.stringify(fil.prosjekter.map(p => p.navn + ':' + p._prove)) : 'ingen fil');
       this.sjekk('  og innloggingssiden sier hvorfor',
         !!side() && side().textContent.includes('Du har ikke tilgang til HM Grunnlag. Kontakt den som styrer adminbordet.'));
       this.sjekk('  og brukeren er logget ut', !base.innlogget && Lager.felles === null);
+      // autolagringen står til neste innlogging – ellers skrev den i det lokale lageret
+      this.sjekk('  og autolagringen står til man er inne igjen', App.autolagringPause === pauseFoer + 1,
+        pauseFoer + ' → ' + App.autolagringPause);
+      App.autolagringPause--;
+      try { await App.autolagre(); } finally { App.autolagringPause++; }
+      this.sjekk('  og ingenting havner i det lokale lageret', !(await Lager._hent(navn)));
       Innlogging.stopp();
+      this.sjekk('  og pausen slippes igjen', App.autolagringPause === pauseFoer, String(App.autolagringPause));
+
+      /* -- fila kunne ikke lages: da fjernes ingenting -- */
+      base.tilgang = true;
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+      base.nede = true;
+      await Lager.felles.lagre(prefiks + 'reddet', { navn: prefiks + 'reddet', anlegg: [] });
+      base.nede = false;
+      base.tilgang = false;
+      Lager.eksporterAlle = async () => { throw new Error('for lite minne'); };
+      const fjerning = Innlogging.fjernetTilgang();
+      await this.ventTil(() => this.dialogTekst().includes('ikke lenger tilgang'));
+      const ln2 = this.knappMedTekst(document.getElementById('dialoginnhold'), 'Last ned fila');
+      if (ln2) ln2.click();
+      await fjerning;
+      await this.ventTil(() => side());
+      this.sjekk('fila feilet: de usendte radene blir liggende',
+        [...m.values()].some(r => r.bruker === OLA.id && r.navn === prefiks + 'reddet' && !r.sendt), m.size + ' rader');
+      this.sjekk('  og innloggingssiden sier det',
+        !!side() && side().textContent.includes('ligger fortsatt på maskinen'), side() ? side().textContent : '');
+      Innlogging.stopp();
+      m.clear();
 
       /* -- uten tilgang fra start: tydelig beskjed, ingen prosjekter -- */
       lager.rader.push({ navn: prefiks + 'hemmelig', data: { navn: 'x', anlegg: [] }, versjon: 1,
@@ -819,7 +860,53 @@ const Nettlesertest = {
       this.sjekk('lukket konfliktdialog lagrer ingenting og sier fra',
         String(App._sisteStatus).includes(`Ikke lagret – «${n3}» er endret av en annen. Trykk Lagre for å velge.`)
         && levende(n3).data._prove === 'kari' && App._konfliktApen === null, App._sisteStatus);
+      // «Trykk Lagre for å velge»: autolagringen tar ikke opp dialogen igjen etter neste endring
+      const kallLukket = lagreKall();
+      App.P._prove = 'ola etter lukking';
+      App.autolagringPause--;
+      try { await App.autolagre(); } finally { App.autolagringPause++; }
+      this.sjekk('lukket konflikt: autolagringen sender ikke og spør ikke igjen',
+        lagreKall() === kallLukket && !this.dialogTekst(), `${lagreKall() - kallLukket} kall, dialog: ${this.dialogTekst()}`);
+      const l3b = App.lagre();
+      await this.ventTil(() => this.dialogTekst().includes('lagret'));
+      this.sjekk('  men Lagre viser dialogen igjen', this.dialogTekst().includes(`lagret «${n3}»`), this.dialogTekst());
+      document.getElementById('dialogLukk').click();
+      await l3b;
       await Lager.felles.hentFraBasen(n3);   // konflikten ryddes, så merket under måler bare det som skjer der
+
+      /* -- to lagringer på vei samtidig: én dialog -- */
+      const n7 = prefiks + 'samtidig';
+      settProsjekt(n7);
+      await App.lagre();
+      {
+        const hennes = Object.assign(JSON.parse(JSON.stringify(App.P)), { _prove: 'kari' });
+        await kari.lagre(n7, hennes, levende(n7).versjon, await nokkel(hennes));
+      }
+      App.P._prove = 'ola samtidig';
+      let dialoger = 0;
+      const ekteKonflikt = Innlogging.konflikt;
+      Innlogging.konflikt = function (...a) { dialoger++; return ekteKonflikt.apply(this, a); };
+      let slipp;
+      base.forLagre = () => new Promise(r => { slipp = r; });
+      App.autolagringPause--;
+      try {
+        const a1 = App.autolagre(), a2 = App.autolagre(), a3 = App.lagre();
+        await this.ventTil(() => slipp);
+        base.forLagre = null;
+        slipp();
+        await this.ventTil(() => this.dialogTekst().includes('lagret'));
+        await this.vent(150);                      // de andre svarene rekker fram
+        this.sjekk('to lagringer på vei samtidig gir én konfliktdialog', dialoger === 1, dialoger + ' dialoger');
+        document.getElementById('dialogLukk').click();
+        await Promise.all([a1, a2, a3]);
+        this.sjekk('  og ingen står igjen og venter', dialoger === 1 && !this.dialogTekst() && App._konfliktApen === null,
+          dialoger + ' dialoger');
+      } finally {
+        App.autolagringPause++;
+        base.forLagre = null;
+        Innlogging.konflikt = ekteKonflikt;
+      }
+      await Lager.felles.hentFraBasen(n7);
 
       /* -- slettet av en annen: Gjenopprett med mine endringer -- */
       const n4 = prefiks + 'slettet';
@@ -895,6 +982,32 @@ const Nettlesertest = {
       const foer = lagreKall();
       await Innlogging.start(App, base);
       this.sjekk('andre innlogging laster ikke opp på nytt', lagreKall() === foer, (lagreKall() - foer) + ' nye kall');
+
+      /* Tegningsoppryddingen i felles modus: en tegning som bare et lokalt
+         prosjekt (sikkerhetskopien) bruker, skal ikke slettes. */
+      if (typeof TegningUI !== 'undefined' && Tegningslager.tilgjengelig()) {
+        const tid = prefiks + 'tegning';
+        const lokal = prefiks + 'med tegning';
+        await Tegningslager.lagre(tid, new Uint8Array([37, 80, 68, 70, 45]));
+        await Lager._lagre(lokal, { navn: lokal, anlegg: [{ type: 'veg', ip: [] }], tegninger: [{ id: tid }] });
+        try {
+          const ryddet = await TegningUI.ryddLager({ minAlder: 0, kun: [tid] });
+          this.sjekk('ryddLager i felles modus lar tegningen til et lokalt prosjekt stå',
+            ryddet.length === 0 && !!(await Tegningslager.hent(tid)), 'ryddet: ' + ryddet.join(', '));
+          // og i bufferet: en usendt rad som bruker den, holder den også
+          await Lager._slett(lokal);
+          await Fellesbuffer.put({ nokkel: 'annen-bruker\u0000x', bruker: 'annen-bruker', navn: 'x', endret: '1',
+            data: { navn: 'x', anlegg: [], tegninger: [{ id: tid }] }, versjon: null, sendt: false });
+          const ryddet2 = await TegningUI.ryddLager({ minAlder: 0, kun: [tid] });
+          this.sjekk('  heller ikke når bare en usendt rad (også en annens) bruker den',
+            ryddet2.length === 0 && !!(await Tegningslager.hent(tid)), 'ryddet: ' + ryddet2.join(', '));
+          await Fellesbuffer.slett('annen-bruker\u0000x');
+          const ryddet3 = await TegningUI.ryddLager({ minAlder: 0, kun: [tid] });
+          this.sjekk('  men ingen som bruker den: da ryddes den', ryddet3.length === 1, 'ryddet: ' + ryddet3.join(', '));
+        } finally {
+          await Tegningslager.slett(tid);
+        }
+      }
 
       let saadd = 0;
       const ekte = Lager._lagre;

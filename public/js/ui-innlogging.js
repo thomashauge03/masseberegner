@@ -31,6 +31,7 @@ const Innlogging = {
   _side: null,             // {el, løs} mens innloggingssiden står
   _fjerner: null,
   _iGang: false,
+  _pauset: false,          // fjernetTilgang har satt autolagringen på vent
 
   /* ---------------- oppstart ---------------- */
 
@@ -60,6 +61,7 @@ const Innlogging = {
 
   /** Rydder alt dette har satt opp (brukes også av prøvene). Lager.felles røres ikke. */
   stopp() {
+    this._slippPause();
     clearInterval(this._klokke);
     this._klokke = null;
     if (this._lyttere) {
@@ -98,6 +100,7 @@ const Innlogging = {
     this.tilstand = 'innlogget';
     this.utenNett = false;
     this._inn(bruker);
+    this._slippPause();   // inne igjen: autolagringen kan gå
     if (tilgang === null) {
       // et kall som feilet, er ikke et nei: vi fortsetter med det vi visste
       this._tilgangUkjent = true;
@@ -339,10 +342,19 @@ const Innlogging = {
   fjernetTilgang() {
     if (this._fjerner) return this._fjerner;
     this._fjerner = (async () => {
+      const app = this.app;
       const bruker = this.bruker || (this.base && this.base.bruker());
+      const varInne = !!Lager.felles;   // midt i økta: det som står oppe, er felles arbeid
       const felles = Lager.felles || (bruker ? lagFellesprosjekter({
         base: this.base, buffer: Fellesbuffer, bruker, tegningslager: null
       }) : null);
+      /* Autolagringen står til neste innlogging. Uten dette gikk neste
+         autolagring – med Lager.felles borte – rett i det LOKALE lageret, og
+         over et lokalt prosjekt med samme navn. */
+      if (app) {
+        clearTimeout(app._autolagring);
+        if (!this._pauset) { app.autolagringPause = (app.autolagringPause || 0) + 1; this._pauset = true; }
+      }
       Lager.felles = null;          // ingenting mer skal sendes eller hentes
       this._lukkPanel();
       let usendte = [];
@@ -350,25 +362,43 @@ const Innlogging = {
         try { usendte = (await Fellesbuffer.alle()).filter(r => r.bruker === bruker.id && !r.sendt && r.data); }
         catch (e) { usendte = []; }
       }
-      if (usendte.length) {
+      const harApent = () => varInne && app && app.P && app.harUlagret && app.harUlagret();
+      let filFeilet = false;
+      if (usendte.length || harApent()) {
         await this._dialog('Ingen tilgang',
           'Du har ikke lenger tilgang til HM Grunnlag. Du har endringer som ikke er sendt – last dem ned som fil først.',
           [{ tekst: 'Last ned fila', verdi: true, primaer: true }]);
         /* Også når dialogen ble lukket: fila er det eneste som er igjen av
-           arbeidet når kopiene fjernes. */
-        try { await Lager.eksporterAlle(usendte.map(r => r.data)); }
-        catch (e) { this._status('Klarte ikke lage fila: ' + ((e && e.message) || e)); }
+           arbeidet når kopiene fjernes. Det åpne prosjektet leses NÅ, etter
+           dialogen, og erstatter en rad med samme navn. */
+        const data = usendte.map(r => r.data);
+        if (harApent()) {
+          const apent = JSON.parse(JSON.stringify(app.P));
+          const i = data.findIndex(d => d && d.navn === apent.navn);
+          if (i >= 0) data[i] = apent; else data.push(apent);
+        }
+        try { await Lager.eksporterAlle(data); }
+        catch (e) { filFeilet = true; this._status('Klarte ikke lage fila: ' + ((e && e.message) || e)); }
       }
-      if (felles) { try { await felles.fjernLokaleKopier(); } catch (e) { /* tas neste gang */ } }
+      // fikk vi ikke laget fila, er kopiene på maskinen det eneste som er igjen: de blir liggende
+      if (felles && !filFeilet) { try { await felles.fjernLokaleKopier(); } catch (e) { /* tas neste gang */ } }
       try { await this.base.loggUt(); } catch (e) { /* ute er ute */ }
       this.bruker = null;
       for (const id of ['knappBruker', 'brukerpanel']) { const e = document.getElementById(id); if (e) e.remove(); }
       await this.oppdaterMerke();
-      this.klar = this.visInnlogging('Du har ikke tilgang til HM Grunnlag. Kontakt den som styrer adminbordet.')
+      this.klar = this.visInnlogging('Du har ikke tilgang til HM Grunnlag. Kontakt den som styrer adminbordet.'
+        + (filFeilet ? ' Fila med endringene som ikke er sendt, kunne ikke lages – de ligger fortsatt på maskinen.' : ''))
         .then(() => { this._fjerner = null; return this._etterInnlogging(); })
         .catch(() => { /* siden står */ });
     })();
     return this._fjerner;
+  },
+
+  /** Slipper autolagringen som `fjernetTilgang` satte på vent. */
+  _slippPause() {
+    if (!this._pauset) return;
+    this._pauset = false;
+    if (this.app && this.app.autolagringPause > 0) this.app.autolagringPause--;
   },
 
   /* ---------------- konflikten ---------------- */
