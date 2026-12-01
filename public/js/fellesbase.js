@@ -16,6 +16,7 @@ const Fellesbase = {
   SRI: 'sha384-qafw21c/iciq0VXsi9FzkfoQv5I/V0iqE4lSNcKXPnW9/UTJLnv5CcN4FHxVLnKg',
   KONFIG_NOKKEL: 'massekalk.fellesbase.konfig',
   BRUKER_NOKKEL: 'massekalk.fellesbase.sistebruker',
+  TIDSGRENSE: 8000,          // ms; en hengende forbindelse skal ikke stoppe oppstarten
   klient: null,
   _bruker: null,
 
@@ -56,18 +57,29 @@ const Fellesbase = {
       s.src = this.CDN;
       s.integrity = this.SRI;
       s.crossOrigin = 'anonymous';
-      s.onload = () => (typeof supabase !== 'undefined' && supabase.createClient)
-        ? løs() : avvis(new Error('Supabase-biblioteket mangler etter lasting'));
-      s.onerror = () => { s.remove(); avvis(new Error('Fikk ikke lastet Supabase-biblioteket')); };
+      const klokke = setTimeout(() => { s.remove(); avvis(new Error('Supabase-biblioteket svarte ikke')); }, this.TIDSGRENSE);
+      s.onload = () => { clearTimeout(klokke); (typeof supabase !== 'undefined' && supabase.createClient)
+        ? løs() : avvis(new Error('Supabase-biblioteket mangler etter lasting')); };
+      s.onerror = () => { clearTimeout(klokke); s.remove(); avvis(new Error('Fikk ikke lastet Supabase-biblioteket')); };
       document.head.appendChild(s);
     });
   },
 
   async _konfig() {
     try {
-      const r = await fetch('/api/konfig', { cache: 'no-store' });
-      if (!r.ok) throw new Error('konfig ' + r.status);
-      const k = await r.json();
+      const styring = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      let klokke;
+      const frist = new Promise((_, avvis) => {
+        klokke = setTimeout(() => { if (styring) styring.abort(); avvis(new Error('konfig svarte ikke')); }, this.TIDSGRENSE);
+      });
+      let k;
+      try {
+        k = await Promise.race([(async () => {
+          const r = await fetch('/api/konfig', { cache: 'no-store', signal: styring ? styring.signal : undefined });
+          if (!r.ok) throw new Error('konfig ' + r.status);
+          return r.json();
+        })(), frist]);
+      } finally { clearTimeout(klokke); }
       this._skriv(this.KONFIG_NOKKEL, k);
       return k;
     } catch (e) {
@@ -119,6 +131,7 @@ const Fellesbase = {
 
   async loggUt() {
     this._bruker = null;
+    this._skriv(this.BRUKER_NOKKEL, null);   // ut er ut: en senere start uten nett skal ikke se ut som innlogget
     if (!this.klient) return;
     try { await this.klient.auth.signOut(); }
     catch (e) { /* uten nett: økta ryddes lokalt uansett */ }
