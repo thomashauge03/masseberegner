@@ -5183,6 +5183,12 @@ const Nettlesertest = {
         [...linje.querySelectorAll('.stegknapp')].filter(k => synlig(k.querySelector('.stegnavn'))).length === 1);
       this.sjekk('mobil: stegpanelet ligger over kartet, nede',
         getComputedStyle(document.querySelector('.stegpanel')).position === 'absolute');
+      // kartets kildetekst skal stå – men ikke oppå knappene i skuffen
+      const kilde = document.querySelector('.leaflet-control-attribution');
+      const sp = document.querySelector('.stegpanel').getBoundingClientRect();
+      const kr = kilde ? kilde.getBoundingClientRect() : null;
+      this.sjekk('mobil: kartets kildetekst ligger ikke oppå skuffen',
+        !!kr && synlig(kilde) && (kr.bottom <= sp.top || kr.top >= sp.bottom), kr && Math.round(kr.top) + '–' + Math.round(kr.bottom) + ' mot ' + Math.round(sp.top));
       /* MENYER OG KARTPANELER LIGGER ØVERST. Raden med det som alltid trengs,
          lå oppå lagvalget, og bunnskuffen lå oppå menyene – et trykk på den
          nederste raden i en meny traff skuffen. Hvert hjørne av panelet skal

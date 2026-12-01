@@ -1810,6 +1810,9 @@ html[data-skjerm="mobil"] .alltidverktoy .verktoyknapp { flex: none; }
    tegningspanelet, så menyene. Raden lå oppå lagvalget, og skuffen oppå
    menyene – et trykk på nederste rad i en meny traff skuffen. */
 html[data-skjerm="mobil"] .alltidverktoy { z-index: 450; }
+/* Kartets kildetekst skal stå, men den lå oppå knappene i bunnskuffen.
+   På telefonen står den øverst til høyre, under raden med verktøy. */
+html[data-skjerm="mobil"] .leaflet-bottom.leaflet-right { bottom: auto; top: 116px; }
 html[data-skjerm="mobil"] .kartlag { z-index: 1100; }
 html[data-skjerm="mobil"] .menypanel { z-index: 1200; }
 /* Dialogene får hele skjermen på en telefon. */
