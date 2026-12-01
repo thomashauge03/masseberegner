@@ -125,8 +125,11 @@ function lagFellesprosjekter({ base, buffer, bruker, tegningslager }) {
       return { rad, svar: { ok: false, konflikt } };
     }
 
-    await skrivTilbake(rad, { versjon: svar.versjon, konflikt: null }, !rad.gammeltNavn);
-    if (!rad.gammeltNavn) return { rad, svar };
+    // et «gammelt navn» som er raden sitt eget, er ikke et navnebytte – det ville slettet prosjektet
+    const bytte = rad.gammeltNavn && rad.gammeltNavn !== rad.navn;
+    await skrivTilbake(rad, bytte ? { versjon: svar.versjon, konflikt: null }
+      : { versjon: svar.versjon, konflikt: null, gammeltNavn: null }, !bytte);
+    if (!bytte) return { rad, svar };
 
     // Navnebytte: det gamle navnet slettes bare med versjonen vi kjenner
     const gammel = await buffer.hent(nokkel(rad.gammeltNavn));
@@ -171,6 +174,34 @@ function lagFellesprosjekter({ base, buffer, bruker, tegningslager }) {
       await buffer.put(rad);
       return rad;
     });
+  }
+
+  /** Slettingen selv. Kalles alltid i `iSend`. */
+  async function slettNa(navn) {
+    const rad = await buffer.hent(nokkel(navn));
+    if (rad && rad.versjon == null) {           // aldri sendt: bare lokalt
+      await iRad(() => buffer.slett(rad.nokkel));
+      return;
+    }
+    try {
+      let versjon = rad ? rad.versjon : null;
+      if (versjon == null) {
+        const fra = await base.hent(navn);
+        if (!fra) return;
+        versjon = fra.versjon;
+      }
+      const svar = await base.slett(navn, versjon);
+      if (svar && !svar.ok && !(svar.konflikt && svar.konflikt.slettet)) {
+        const k = svar.konflikt || {};
+        const feil = new Error(`«${navn}» er endret${k.endret_av ? ' av ' + k.endret_av : ''} etter at du åpnet det – ikke slettet.`);
+        feil.konflikt = k;
+        throw feil;
+      }
+    } catch (e) {
+      if (erNett(e)) throw new Error('Sletting krever nett – prøv igjen når nettet er tilbake.');
+      throw e;
+    }
+    if (rad) await iRad(() => buffer.slett(rad.nokkel));
   }
 
   /* ---------------- grensesnittet ---------------- */
@@ -252,70 +283,67 @@ function lagFellesprosjekter({ base, buffer, bruker, tegningslager }) {
           endringer.gammeltNavn = gammel.gammeltNavn || null;
           mellomrad = gammel.nokkel;
         }
+        /* Tilbake til navnet basen har (A → B → A uten nett): ikke noe
+           navnebytte lenger. Som «gammelt navn» ville A slettet seg selv. */
+        if (endringer.gammeltNavn === navn) endringer.gammeltNavn = null;
       }
       await skrivUsendt(navn, data, endringer);
       if (mellomrad) await iRad(() => buffer.slett(mellomrad));
       return svarEtter(navn, await sendNa(navn));
     },
 
-    /** Sletter i basen (mykt) og lokalt. Krever nett. */
-    async slett(navn) {
-      const rad = await buffer.hent(nokkel(navn));
-      if (rad && rad.versjon == null) {           // aldri sendt: bare lokalt
-        await iRad(() => buffer.slett(rad.nokkel));
-        return;
-      }
-      try {
-        let versjon = rad ? rad.versjon : null;
-        if (versjon == null) {
-          const fra = await base.hent(navn);
-          if (!fra) return;
-          versjon = fra.versjon;
-        }
-        const svar = await base.slett(navn, versjon);
-        if (svar && !svar.ok && !(svar.konflikt && svar.konflikt.slettet)) {
-          const k = svar.konflikt || {};
-          const feil = new Error(`«${navn}» er endret${k.endret_av ? ' av ' + k.endret_av : ''} etter at du åpnet det – ikke slettet.`);
-          feil.konflikt = k;
-          throw feil;
-        }
-      } catch (e) {
-        if (erNett(e)) throw new Error('Sletting krever nett – prøv igjen når nettet er tilbake.');
-        throw e;
-      }
-      if (rad) await iRad(() => buffer.slett(rad.nokkel));
+    /**
+     * Sletter i basen (mykt) og lokalt. Krever nett. Går i `iSend`, så en
+     * sending av samme prosjekt som er i gang, blir ferdig først.
+     */
+    slett(navn) {
+      return iSend(() => slettNa(navn));
     },
 
     /** Sender denne brukerens usendte rader uten åpen konflikt. */
     async synk() {
       const mine = (await buffer.alle()).filter(r => r.bruker === id && !r.sendt);
       let sendt = 0;
-      const konflikter = [];
+      const konflikter = [], feil = [];
       for (const r of mine) {
         if (r.konflikt) { konflikter.push(r.navn); continue; }
-        const { svar } = await sendNa(r.navn);
+        let svar;
+        try { ({ svar } = await sendNa(r.navn)); }
+        catch (e) {
+          const slag = Synk.tolkFeil(e);
+          if (slag === 'tilgang' || slag === 'innlogging') throw e;
+          /* Én rad basen ikke vil ha (for stor, ugyldig), skal ikke stoppe de
+             andre: rekkefølgen er den samme hver gang, så den ville stått først. */
+          feil.push({ navn: r.navn, melding: String((e && e.message) || e) });
+          continue;
+        }
         if (!svar) continue;                       // sendt av en lagring i mellomtiden
         if (svar.ok) sendt++;
         else if (svar.konflikt) konflikter.push(r.navn);
         else if (svar.ikkeSendt) break;            // uten nett venter resten
       }
-      return { sendt, igjen: await this.ikkeSendt(), konflikter };
+      return { sendt, igjen: await this.ikkeSendt(), konflikter, feil };
     },
 
     async ikkeSendt() {
       return (await buffer.alle()).filter(r => r.bruker === id && !r.sendt).length;
     },
 
-    /** Basens versjon inn i bufferet som sendt; den lokale endringen forkastes. */
-    async hentFraBasen(navn) {
-      const fra = await base.hent(navn);
-      if (!fra) return null;
-      await iRad(() => buffer.put({
-        nokkel: nokkel(navn), bruker: id, navn, endret: fra.endret, data: fra.data,
-        versjon: fra.versjon, sendt: true, konflikt: null, gammeltNavn: null
-      }));
-      await hentTegninger(fra.data);
-      return fra.data;
+    /**
+     * Basens versjon inn i bufferet som sendt; den lokale endringen forkastes.
+     * I `iSend`: et svar fra en sending som er i gang, skal ikke skrive over det vi henter.
+     */
+    hentFraBasen(navn) {
+      return iSend(async () => {
+        const fra = await base.hent(navn);
+        if (!fra) return null;
+        await iRad(() => buffer.put({
+          nokkel: nokkel(navn), bruker: id, navn, endret: fra.endret, data: fra.data,
+          versjon: fra.versjon, sendt: true, konflikt: null, gammeltNavn: null
+        }));
+        await hentTegninger(fra.data);
+        return fra.data;
+      });
     },
 
     /**

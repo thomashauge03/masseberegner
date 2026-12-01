@@ -277,6 +277,93 @@ async function kaster(f) {
       JSON.stringify({ synk, levendeNavn, buffer: [...s.olaBuffer.m.keys()] }));
   }
 
+  for (const veien of [['A', 'B', 'A'], ['A', 'B', 'C', 'A']]) {
+    const s = oppsett();
+    await s.ola.lagre('A', prosjekt('A', 1));
+    s.olaBase.nede = true;
+    for (let i = 1; i < veien.length; i++) {
+      await s.ola.lagre(veien[i], prosjekt(veien[i], 'endret'), { gammeltNavn: veien[i - 1] });
+    }
+    s.olaBase.nede = false;
+    const synk = await s.ola.synk();
+    const r = rad(s.olaBuffer, OLA, 'A');
+    const levendeNavn = s.lager.rader.filter(x => !x.slettet).map(x => x.navn);
+    paastand(`navnebytte tilbake til samme navn uten nett sletter ingenting (${veien.join('→')})`,
+      levendeNavn.join() === 'A' && s.levende('A').data.anlegg[0].x === 'endret' && s.levende('A').versjon === 2
+      && !s.lager.kall.some(k => k.hva === 'slett')
+      && r && r.sendt === true && r.gammeltNavn === null && synk.sendt === 1 && s.olaBuffer.m.size === 1,
+      JSON.stringify({ synk, levendeNavn, r, buffer: [...s.olaBuffer.m.keys()] }));
+  }
+
+  {
+    const s = oppsett();
+    s.olaBase.nede = true;
+    await s.ola.lagre('Stor', prosjekt('Stor', 1));
+    await s.ola.lagre('Liten', prosjekt('Liten', 1));
+    s.olaBase.nede = false;
+    const vanlig = s.olaBase.lagre;
+    s.olaBase.lagre = async (navn, ...resten) => {
+      s.olaBase._sjekk();
+      if (navn === 'Stor') throw { status: 413, message: 'Payload too large' };
+      return vanlig(navn, ...resten);
+    };
+    const synk = await s.ola.synk().catch(e => ({ kastet: e }));
+    paastand('én rad som feiler stopper ikke de andre',
+      !synk.kastet && synk.sendt === 1 && synk.igjen === 1 && s.levende('Liten')
+      && synk.feil.length === 1 && synk.feil[0].navn === 'Stor' && /too large/.test(synk.feil[0].melding)
+      && rad(s.olaBuffer, OLA, 'Stor').sendt === false,
+      JSON.stringify(synk));
+    s.olaBase.tilgang = false;
+    const e = await kaster(() => s.ola.synk());
+    paastand('synk kaster fortsatt når tilgangen er fjernet', e && e.code === '42501', JSON.stringify(e));
+  }
+
+  /** Holder neste base.lagre igjen; gir `inne` (kallet er i gang) og `slipp`. */
+  const hold = base => {
+    let slipp, inne;
+    const holdt = new Promise(r => { slipp = r; });
+    const erInne = new Promise(r => { inne = r; });
+    base.forLagre = async () => { base.forLagre = null; inne(); await holdt; };
+    return { erInne, slipp: () => slipp() };
+  };
+
+  {
+    // «Hent deres versjon» mens en autolagring står og venter på basen
+    const s = oppsett();
+    await s.ola.lagre('Prøvevegen', prosjekt('Prøvevegen', 1));
+    await s.kari.hent('Prøvevegen');
+    await s.kari.lagre('Prøvevegen', prosjekt('Prøvevegen', 'kari'));
+    const h = hold(s.olaBase);
+    const lagreP = s.ola.lagre('Prøvevegen', prosjekt('Prøvevegen', 'ola'));
+    await h.erInne;
+    const hentP = s.ola.hentFraBasen('Prøvevegen');
+    await new Promise(r => setTimeout(r, 5));
+    h.slipp();
+    const [svar, hentet] = await Promise.all([lagreP, hentP]);
+    const r = rad(s.olaBuffer, OLA, 'Prøvevegen');
+    paastand('hentFraBasen venter på en sending som er i gang',
+      svar.konflikt && hentet.anlegg[0].x === 'kari'
+      && r.sendt === true && r.konflikt === null && r.versjon === 2 && r.data.anlegg[0].x === 'kari',
+      JSON.stringify({ svar, r }));
+  }
+
+  {
+    // Sletting mens en autolagring står og venter på basen
+    const s = oppsett();
+    await s.ola.lagre('Prøvevegen', prosjekt('Prøvevegen', 1));
+    const h = hold(s.olaBase);
+    const lagreP = s.ola.lagre('Prøvevegen', prosjekt('Prøvevegen', 2));
+    await h.erInne;
+    const slettP = s.ola.slett('Prøvevegen').then(() => null, e => e);
+    await new Promise(r => setTimeout(r, 5));
+    h.slipp();
+    const [svar, slettFeil] = await Promise.all([lagreP, slettP]);
+    paastand('slett venter på en sending som er i gang',
+      !svar.konflikt && !slettFeil && !s.levende('Prøvevegen') && !rad(s.olaBuffer, OLA, 'Prøvevegen')
+      && s.lager.rader[0].versjon === 2,
+      JSON.stringify({ svar, slettFeil: slettFeil && slettFeil.message, rader: s.lager.rader }));
+  }
+
   {
     const s = oppsett();
     await s.olaBuffer.put({
