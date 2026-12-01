@@ -234,6 +234,8 @@ const StegUI = {
       linje.appendChild(k);
     });
     this._fyllPanel(liste.find(s => s.id === steg), liste);
+    // tverrprofilen finnes bare for en veg – byttes anlegget, går telefonen til profilen
+    if (rute.dataset.mobilvis === 'tverr' && type !== 'veg') this.mobilVis('tverr');
   },
 
   /** Hjelpelinja, snarveiene og «Neste» i stegpanelet. */
@@ -273,7 +275,7 @@ const StegUI = {
       const k = document.getElementById(mal);
       if (!k || k.classList.contains('skjult')) return null;
       b.textContent = ({ knappRapport: '📄 Rapport', knappPdf: '📄 PDF',
-        tinVisTabell: '▦ Punkttabellen', tinVis3d: '⛰ Terrenget i 3D' })[mal] || k.textContent.trim();
+        tinVisTabell: '▦ Punkttabellen', tinVis3d: '⛰ Terrenget i 3D', knappKontroller: '✓ Sjekk mot Kartverket' })[mal] || k.textContent.trim();
       b.title = k.title || '';
       b.dataset.for = mal;
       b.onclick = () => k.click();
@@ -302,6 +304,7 @@ const StegUI = {
   _visSide() {
     const rute = document.querySelector('.rute');
     if (!rute) return;
+    if (this.skjerm() !== 'pc') { this.mobilVis('side'); return; }
     const smal = window.matchMedia && window.matchMedia('(max-width: 1000px)').matches;
     if (smal ? !rute.classList.contains('med-side') : rute.classList.contains('uten-side')) {
       const k = document.getElementById('knappSidepanel');
@@ -331,12 +334,97 @@ const StegUI = {
       const f = document.querySelector(`.fane[data-fane="${s.fane}"]`);
       if (f && !f.classList.contains('skjult')) app.visFane(s.fane);
     }
-    if (s && s.panel) this._apnePanel(s.panel);
+    if (s && s.panel) this._apnePanel(s.panel, s.id);
     this.oppdater(app);
   },
 
-  /** Et steg som handler om en profil, åpner skuffen. */
-  _apnePanel() { this.skuff(true); },
+  /** Et steg som handler om en profil, åpner skuffen – på nettbrett og telefon tar det fram profilen. */
+  _apnePanel(panel, stegId) {
+    if (this.skjerm() === 'pc') { this.skuff(true); return; }
+    /* På nettbrett og telefon er profilen en egen flate, og da er kartet
+       borte. Et steg som har egne kartverktøy (Grøft: klikk to punkt), blir
+       stående i kartet – profilen er ett trykk unna i mobilbaren. */
+    const kartverktoy = stegId && [...document.querySelectorAll('.stegverktoy [data-steg]')]
+      .some(e => !e.classList.contains('skjult') && e.dataset.steg.split(/\s+/).includes(stegId));
+    if (!kartverktoy) this.mobilVis(panel === 'tverr' ? 'tverr' : 'profil');
+  },
+
+  /* ── Skjermen: pc, nettbrett eller telefon ──────────────
+     Settes som `html[data-skjerm]` fra vindusbredden, på samme måte som
+     `data-peker`: regelen henger på et attributt og ikke på en media-spørring,
+     så prøvene kan tvinge fram hvert skjermbilde uten å endre vinduet. */
+  _tvunget: null,
+
+  skjerm() {
+    if (this._tvunget) return this._tvunget;
+    const b = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    return b >= 1000 ? 'pc' : b >= 700 ? 'nettbrett' : 'mobil';
+  },
+
+  /** For prøvene: tving fram et skjermbilde, eller `null` for å gå tilbake til vindusbredden. */
+  tvingSkjerm(navn) { this._tvunget = navn || null; this._settSkjerm(); },
+
+  _settSkjerm() {
+    if (typeof document === 'undefined') return;
+    const s = this.skjerm();
+    const html = document.documentElement;
+    const rute = document.querySelector('.rute');
+    if (rute && !rute.dataset.mobilvis) rute.dataset.mobilvis = 'kart';
+    if (html.dataset.skjerm === s) return;
+    html.dataset.skjerm = s;
+    /* LAGRE PÅ TELEFONEN. Toppen har plass til logo, prosjektnavn, anlegg og
+       ☰ – ikke mer. Lagre flyttes inn først i menyen, og tilbake igjen på en
+       større skjerm. Det er samme knapp; den bare står et annet sted. */
+    const lagre = document.getElementById('knappLagre');
+    const meny = document.getElementById('toppmeny');
+    const rad = document.querySelector('.topp .knapperad');
+    if (lagre && meny && rad) {
+      if (s === 'mobil') meny.insertBefore(lagre, meny.firstChild);
+      else rad.insertBefore(lagre, rad.firstChild);
+    }
+    window.dispatchEvent(new Event('resize'));
+  },
+
+  /** Nettbrett og telefon: én flate om gangen – kart, profil, tverrprofil eller tall. */
+  mobilVis(navn) {
+    const rute = document.querySelector('.rute');
+    if (!rute) return;
+    const tverrFinnes = !rute.classList.contains('tomtemodus') && !rute.classList.contains('rormodus')
+      && !rute.classList.contains('tinmodus');
+    if (navn === 'tverr' && !tverrFinnes) navn = 'profil';
+    const var_ = rute.dataset.mobilvis;
+    rute.dataset.mobilvis = navn;
+    for (const k of document.querySelectorAll('#mobilbar [data-vis]')) {
+      k.setAttribute('aria-pressed', k.dataset.vis === navn ? 'true' : 'false');
+    }
+    if (var_ !== navn) window.dispatchEvent(new Event('resize'));
+  },
+
+  _kobleMobil() {
+    const bar = document.getElementById('mobilbar');
+    if (bar && !bar._koblet) {
+      bar._koblet = true;
+      for (const k of bar.querySelectorAll('[data-vis]')) k.addEventListener('click', () => this.mobilVis(k.dataset.vis));
+    }
+    /* Grepet øverst i bunnskuffen på telefonen: trykk for å felle stegets
+       knapper sammen til hjelpelinja, og trykk igjen for å få dem fram. */
+    const panel = document.querySelector('.stegpanel');
+    if (panel && !panel.querySelector('.steggrep')) {
+      const g = document.createElement('button');
+      g.type = 'button';
+      g.className = 'steggrep';
+      g.setAttribute('aria-expanded', 'true');
+      g.title = 'Fell sammen eller vis knappene for steget';
+      g.innerHTML = '<span aria-hidden="true"></span>';
+      g.onclick = () => {
+        const inn = panel.classList.toggle('sammenfelt');
+        g.setAttribute('aria-expanded', inn ? 'false' : 'true');
+      };
+      panel.insertBefore(g, panel.firstChild);
+    }
+    window.addEventListener('resize', () => this._settSkjerm());
+    this._settSkjerm();
+  },
 
   /* PROFILENE LIGGER I EN SKUFF UNDER KARTET.
      Lukket er bare panelhodene igjen – med knappene i dem – og kartet får
@@ -409,6 +497,7 @@ const StegUI = {
   init() {
     this._kobleMeny();
     this._lagSkuffknapper();
+    this._kobleMobil();
   }
 };
 

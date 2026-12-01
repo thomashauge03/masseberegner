@@ -4908,15 +4908,25 @@ const Nettlesertest = {
 
       /* HVERT STEG MÅ HA NOE Å TRYKKE PÅ. Et steg som bare viser «alltid»-
          raden, er et steg man ikke skjønner hva er til. */
-      const tomme = [];
+      const tomme = [], trange = [];
+      const maal = document.createElement('canvas').getContext('2d');
       const alleSteg = async (type) => {
         for (const s of StegUI.STEG[StegUI.typeAv({ ubestemt: false, punkt: false, anlegg: App.anlegg() })]) {
           StegUI.tilSteg(s.id);
           await this.vent(20);
           const eget = [...document.querySelectorAll('.stegpanel [data-steg]')]
             .filter(e => synlig(e) && e.dataset.steg.split(/\s+/).includes(s.id)).length;
-          const snar = [...id('stegsnarveier').querySelectorAll('button')].filter(synlig).length;
+          const snarK = [...id('stegsnarveier').querySelectorAll('button')].filter(synlig);
+          const snar = snarK.length;
           if (eget + snar === 0) tomme.push(type + '/' + s.id);
+          // ingen knapp i stegpanelet skal være smalere enn teksten sin – samme måling som i `panelhoder`
+          for (const e of [...snarK, ...document.querySelectorAll('.stegpanel .verktoyknapp')].filter(synlig)) {
+            const st = getComputedStyle(e);
+            maal.font = st.fontWeight + ' ' + st.fontSize + ' ' + st.fontFamily;
+            const plass = e.getBoundingClientRect().width - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight)
+              - parseFloat(st.borderLeftWidth) - parseFloat(st.borderRightWidth);
+            if (maal.measureText(e.textContent.trim()).width > plass + 1) trange.push(type + '/' + s.id + ': ' + e.textContent.trim().slice(0, 20));
+          }
         }
       };
       await alleSteg('veg');
@@ -4974,6 +4984,7 @@ const Nettlesertest = {
         await alleSteg(type);
       }
       this.sjekk('hvert steg har minst ett synlig verktøy eller en snarvei', tomme.length === 0, tomme.join(', ') || 'alle har');
+      this.sjekk('ingen knapp i stegpanelet er smalere enn teksten', trange.length === 0, trange.slice(0, 4).join(', ') || 'alle har plass');
 
       // ☰-menyen
       id('knappMeny').click();
@@ -5095,7 +5106,13 @@ const Nettlesertest = {
         this.sjekk(skjerm + ': rørene har ikke Tverr', JSON.stringify(rk) === '["kart","profil","side"]', rk.join(','));
         StegUI.tilSteg('groft');
         await this.vent(60);
-        this.sjekk(skjerm + ': Grøft viser rørprofilen', JSON.stringify(viste()) === '["profil"]', viste().join(','));
+        // Grøft har egne kartverktøy (klikk to punkt) – da blir man stående i kartet
+        this.sjekk(skjerm + ': Grøft blir stående i kartet', JSON.stringify(viste()) === '["kart"]', viste().join(','));
+        App.byttAnlegg(v.id);
+        StegUI.tilSteg('hoyder');
+        await this.vent(60);
+        this.sjekk(skjerm + ': Høyder viser lengdeprofilen', JSON.stringify(viste()) === '["profil"]', viste().join(','));
+        App.byttAnlegg(r.id);
         StegUI.mobilVis('kart');
         StegUI.tilSteg('rett');
         await this.vent(60);

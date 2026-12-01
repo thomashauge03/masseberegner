@@ -1712,10 +1712,112 @@ html[data-peker="grov"] .skuffknapp { min-width: 44px; min-height: 44px; }
 .rute.skuff-lukket:not(.stor-profil):not(.stor-tverr):not(.stor-tomt):not(.stor-ror):not(.stor-tin)
   .panel:not(.kartpanel):not(.sidepanel) > .panelhode { max-height: none; }
 
+/* ══ Nettbrett og telefon ═══════════════════════════════
+   Regelen henger på `html[data-skjerm]`, satt av StegUI fra vindusbredden
+   (≥ 1000 pc, 700–999 nettbrett, < 700 telefon), og ikke på en media-
+   spørring – så prøven `mobilbilde` kan tvinge fram hvert bilde.
+
+   ÉN FLATE OM GANGEN. På en smal skjerm ble kart, lengdeprofil og
+   tverrprofil stablet over hverandre, og hver fikk en stripe ingen kunne
+   jobbe i. Her er `.rute` en kolonne, og bare flaten mobilbaren har valgt
+   (`data-mobilvis`) står – med hele høyden. */
+.mobilbar { display: none; }
+html[data-skjerm]:not([data-skjerm="pc"]) .rute { display: flex; flex-direction: column; }
+html[data-skjerm]:not([data-skjerm="pc"]) .rute > .panel { display: none; flex: 1 1 auto; min-height: 0; }
+html[data-skjerm]:not([data-skjerm="pc"]) .rute[data-mobilvis="kart"] > .kartpanel,
+html[data-skjerm]:not([data-skjerm="pc"]) .rute[data-mobilvis="profil"]:not(.tomtemodus):not(.rormodus):not(.tinmodus) > .profilpanel,
+html[data-skjerm]:not([data-skjerm="pc"]) .rute.tomtemodus[data-mobilvis="profil"] > .tomtpanel,
+html[data-skjerm]:not([data-skjerm="pc"]) .rute.rormodus[data-mobilvis="profil"] > .rorpanel,
+html[data-skjerm]:not([data-skjerm="pc"]) .rute.tinmodus[data-mobilvis="profil"] > .tinpanel,
+html[data-skjerm]:not([data-skjerm="pc"]) .rute:not(.tomtemodus):not(.rormodus):not(.tinmodus)[data-mobilvis="tverr"] > .tverrpanel,
+html[data-skjerm]:not([data-skjerm="pc"]) .rute[data-mobilvis="side"] > .sidepanel { display: flex; }
+html[data-skjerm]:not([data-skjerm="pc"]) .rute > .sidepanel {
+  position: static; width: auto; box-shadow: none; flex-direction: column;
+}
+/* ⤢ og ◧ har ingen jobb når det bare står én flate */
+html[data-skjerm]:not([data-skjerm="pc"]) .utvidknapp,
+html[data-skjerm]:not([data-skjerm="pc"]) #knappSidepanel,
+html[data-skjerm]:not([data-skjerm="pc"]) .skuffknapp { display: none; }
+
+.mobilbar { flex: none; background: var(--hm-svart); border-top: 2px solid var(--kant-sterk); }
+html[data-skjerm]:not([data-skjerm="pc"]) .mobilbar { display: flex; }
+.mobilknapp {
+  flex: 1 1 0; min-height: 54px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2px; background: none; border: 0; border-top: 3px solid transparent;
+  color: var(--blekk-svak); cursor: pointer;
+  font-family: var(--skrift-tittel); font-weight: 700; font-size: 13px; letter-spacing: .06em; text-transform: uppercase;
+}
+.mobilknapp span { font-size: 17px; font-family: var(--skrift); letter-spacing: 0; }
+.mobilknapp[aria-pressed="true"] { color: #fff; border-top-color: var(--hm-raud); }
+.rute.tomtemodus ~ .mobilbar [data-vis="tverr"],
+.rute.rormodus ~ .mobilbar [data-vis="tverr"],
+.rute.tinmodus ~ .mobilbar [data-vis="tverr"] { display: none; }
+
+/* Nettbrett: stegpanelet står igjen til venstre, smalere, og i steglinja
+   har bare det aktive steget navn – ellers brøt toppen over to rader. */
+html[data-skjerm="nettbrett"] .stegpanel { flex-basis: 190px; }
+html[data-skjerm="nettbrett"] .topp { gap: 10px; }
+html[data-skjerm="nettbrett"] .nokkeltal { display: none; }
+html[data-skjerm="nettbrett"] .stegknapp:not([aria-current="step"]) .stegnavn { display: none; }
+/* iPad liggende (1024–1279): fem stegnavn er 480 px, og da brøt toppen. Bare
+   det aktive steget har navn; de andre er nummer, med navnet i title. */
+@media (max-width: 1279px) {
+  html[data-skjerm="pc"] .stegknapp:not([aria-current="step"]) .stegnavn { display: none; }
+  html[data-skjerm="pc"] .topp { gap: 10px; }
+}
+
+/* Telefon: toppen er logo, prosjektnavn, anlegg og ☰ – stegene på en egen
+   rad under, som nummerbrikker der bare det aktive steget har navn. */
+html[data-skjerm="mobil"] .topp { gap: 8px; padding: 4px 10px; }
+html[data-skjerm="mobil"] .merke .navn,
+html[data-skjerm="mobil"] .hm-skrastrek,
+html[data-skjerm="mobil"] .nokkeltal { display: none; }
+html[data-skjerm="mobil"] .modusbytte { margin-left: 0; }
+html[data-skjerm="mobil"] .steglinje { order: 10; flex: 1 1 100%; justify-content: space-between; }
+html[data-skjerm="mobil"] .stegknapp:not([aria-current="step"]) .stegnavn { display: none; }
+html[data-skjerm="mobil"] .stegknapp { padding: 6px 8px 4px; }
+
+/* Telefon: stegpanelet er en skuff nede på kartet, med grep øverst. */
+.steggrep { display: none; }
+html[data-skjerm="mobil"] .kartpanel { flex-direction: column; }
+html[data-skjerm="mobil"] .stegpanel {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1000; max-height: 46%;
+  border-right: 0; border-top: 2px solid var(--kant-sterk); box-shadow: 0 -4px 0 0 rgba(0,0,0,.35);
+  padding-top: 4px;
+}
+/* før man har valgt type har steget ingen knapper – da er det ingen skuff */
+html[data-skjerm="mobil"] .rute[data-steg-aktiv="ingen"] .stegpanel { display: none; }
+html[data-skjerm="mobil"] .steggrep {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  min-height: 26px; background: none; border: 0; cursor: pointer;
+}
+html[data-skjerm="mobil"] .steggrep span { width: 44px; height: 5px; background: var(--kant-sterk); }
+html[data-peker="grov"][data-skjerm="mobil"] .steggrep { min-height: 44px; }
+html[data-skjerm="mobil"] .stegpanel.sammenfelt > :not(.steggrep):not(.steghjelp) { display: none; }
+html[data-skjerm="mobil"] .stegverktoy { display: grid; grid-template-columns: 1fr 1fr; }
+html[data-skjerm="mobil"] .stegsnarveier { display: grid; grid-template-columns: 1fr 1fr; }
+html[data-skjerm="mobil"] .stegsnarveier:empty { display: none; }
+/* Det som alltid trengs: én rad øverst på kartet som kan rulles sidelengs.
+   Zoom-knappene viker – på en telefon zoomer man med to fingre. */
+html[data-skjerm="mobil"] .leaflet-control-zoom { display: none; }
+html[data-skjerm="mobil"] .alltidverktoy {
+  top: 58px; bottom: auto; left: 8px; right: 8px; max-width: none;
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+}
+html[data-skjerm="mobil"] .alltidverktoy .verktoyknapp { flex: none; }
+/* Dialogene får hele skjermen på en telefon. */
+html[data-skjerm="mobil"] .dialog { align-items: stretch; }
+html[data-skjerm="mobil"] .dialogboks { width: 100%; max-height: none; }
+
 /* ☰: Ny, Åpne, Rapport og PDF i en meny under knappen. */
 .toppmeny { min-width: 180px; }
 .toppmeny .knapp { width: 100%; text-align: left; }
-html[data-peker="grov"] .stegknapp { min-height: 44px; }
+html[data-peker="grov"] .stegknapp { min-height: 44px; min-width: 44px; justify-content: center; }
+/* HØYDETABELLEN MED FINGER. Feltene var 23 px høye og ✕ 15×18 – Høyder-
+   steget tar fram fanen, så det er her fingeren havner. */
+html[data-peker="grov"] .minitabell input:not([type=checkbox]),
+html[data-peker="grov"] .minitabell button { min-height: 44px; min-width: 44px; }
+html[data-peker="grov"] .minitabell input[type=checkbox] { width: 44px; height: 44px; margin: 0; }
 .kartutvid {
   position: absolute; top: 12px; right: 122px; z-index: 600;
   background: var(--flate-opp); border: 2px solid var(--kant-sterk);

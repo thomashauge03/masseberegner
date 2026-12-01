@@ -1403,6 +1403,15 @@
   <div class="status" id="statuslinje" role="status" aria-live="polite">Klar</div>
 </footer>
 
+<!-- NETTBRETT OG TELEFON: én flate om gangen, valgt her nederst der tommelen
+     er. Vises bare når html[data-skjerm] ikke er «pc» – se StegUI.mobilVis. -->
+<nav id="mobilbar" class="mobilbar" aria-label="Vis">
+  <button type="button" class="mobilknapp" data-vis="kart" aria-pressed="true"><span aria-hidden="true">🗺</span>Kart</button>
+  <button type="button" class="mobilknapp" data-vis="profil" aria-pressed="false"><span aria-hidden="true">📈</span>Profil</button>
+  <button type="button" class="mobilknapp" data-vis="tverr" aria-pressed="false"><span aria-hidden="true">◫</span>Tverr</button>
+  <button type="button" class="mobilknapp" data-vis="side" aria-pressed="false"><span aria-hidden="true">Σ</span>Tall</button>
+</nav>
+
 <div id="dialog" class="dialog skjult">
   <div class="dialogboks">
     <div class="dialoghode"><span id="dialogtittel">Åpne prosjekt</span><button id="dialogLukk" class="knapp">Lukk</button></div>
