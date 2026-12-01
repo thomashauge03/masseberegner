@@ -307,9 +307,14 @@ function lagFellesprosjekter({ base, buffer, bruker, tegningslager }) {
     async synk() {
       const mine = (await buffer.alle()).filter(r => r.bruker === id && !r.sendt);
       let sendt = 0;
-      const konflikter = [], feil = [];
+      const konflikter = [], feil = [], slettet = [];
+      // `slettet`: konfliktene der prosjektet er slettet av en annen (ikke endret)
+      const merk = (navn, k) => {
+        konflikter.push(navn);
+        if (k && k.slettet) slettet.push({ navn, av: k.slettet_av || null });
+      };
       for (const r of mine) {
-        if (r.konflikt) { konflikter.push(r.navn); continue; }
+        if (r.konflikt) { merk(r.navn, r.konflikt); continue; }
         let svar;
         try { ({ svar } = await sendNa(r.navn)); }
         catch (e) {
@@ -322,13 +327,15 @@ function lagFellesprosjekter({ base, buffer, bruker, tegningslager }) {
         }
         if (!svar) continue;                       // sendt av en lagring i mellomtiden
         if (svar.ok) sendt++;
-        else if (svar.konflikt) konflikter.push(r.navn);
+        else if (svar.konflikt) merk(r.navn, svar.konflikt);
         else if (svar.ikkeSendt) break;            // uten nett venter resten
       }
-      return { sendt, igjen: await this.ikkeSendt(), konflikter, feil };
+      return { sendt, igjen: await this.ikkeSendt(), konflikter, feil, slettet };
     },
 
+    /** Telles i bufferet uten å lese prosjektene når det kan (`antallUsendt`). */
     async ikkeSendt() {
+      if (typeof buffer.antallUsendt === 'function') return buffer.antallUsendt(id);
       return (await buffer.alle()).filter(r => r.bruker === id && !r.sendt).length;
     },
 
@@ -377,10 +384,17 @@ function lagFellesprosjekter({ base, buffer, bruker, tegningslager }) {
       });
     },
 
-    /** Alle denne brukerens lokale kopier, sendt eller ikke (tilgangen er fjernet). */
-    async fjernLokaleKopier() {
+    /**
+     * Denne brukerens lokale kopier (tilgangen er fjernet). `bareSendte`: de
+     * usendte blir liggende – brukeren har ikke bekreftet at de er i en fil.
+     */
+    async fjernLokaleKopier({ bareSendte = false } = {}) {
       for (const r of await buffer.alle()) {
-        if (r.bruker === id) await iRad(() => buffer.slett(r.nokkel));
+        if (r.bruker !== id || (bareSendte && !r.sendt)) continue;
+        await iRad(async () => {
+          const naa = await buffer.hent(r.nokkel);
+          if (naa && (!bareSendte || naa.sendt)) await buffer.slett(r.nokkel);
+        });
       }
     },
 
@@ -436,18 +450,33 @@ function lagFellesprosjekter({ base, buffer, bruker, tegningslager }) {
 const Fellesbuffer = {
   DB: 'massekalk-felles',
   BUTIKK: 'prosjekter',
+  /* Indeksen `usendtAv` har bare de usendte radene (feltet settes av `put`),
+     så «ikke sendt»-tallet telles uten å lese prosjektene. */
+  INDEKS: 'usendtAv',
+  VERSJON: 2,
   TIDSGRENSE: 8000,
 
   _apne() {
     return new Promise((ok, avvis) => {
       if (typeof indexedDB === 'undefined' || !indexedDB) return avvis(new Error('IndexedDB er ikke tilgjengelig'));
       let b;
-      try { b = indexedDB.open(this.DB, 1); } catch (e) { return avvis(e); }
+      try { b = indexedDB.open(this.DB, this.VERSJON); } catch (e) { return avvis(e); }
       const klokke = setTimeout(() => avvis(new Error('Den lokale kopien svarte ikke')), this.TIDSGRENSE);
       const ferdig = f => (...a) => { clearTimeout(klokke); f(...a); };
       b.onupgradeneeded = () => {
-        if (!b.result.objectStoreNames.contains(this.BUTIKK)) {
-          b.result.createObjectStore(this.BUTIKK, { keyPath: 'nokkel' });
+        const butikk = b.result.objectStoreNames.contains(this.BUTIKK)
+          ? b.transaction.objectStore(this.BUTIKK)
+          : b.result.createObjectStore(this.BUTIKK, { keyPath: 'nokkel' });
+        if (!butikk.indexNames.contains(this.INDEKS)) {
+          butikk.createIndex(this.INDEKS, this.INDEKS);
+          // rader fra versjon 1 får feltet, så de telles
+          const peker = butikk.openCursor();
+          peker.onsuccess = () => {
+            const c = peker.result;
+            if (!c) return;
+            c.update(this._medIndeks(c.value));
+            c.continue();
+          };
         }
       };
       b.onsuccess = ferdig(() => ok(b.result));
@@ -473,10 +502,21 @@ const Fellesbuffer = {
     }
   },
 
+  /** Raden med `usendtAv` satt (usendt) eller fjernet (sendt). */
+  _medIndeks(rad) {
+    const r = Object.assign({}, rad);
+    if (r.sendt) delete r[this.INDEKS]; else r[this.INDEKS] = r.bruker;
+    return r;
+  },
+
   async alle() { return (await this._kjor('readonly', b => b.getAll())) || []; },
   async hent(nokkel) { return (await this._kjor('readonly', b => b.get(nokkel))) || null; },
-  async put(rad) { await this._kjor('readwrite', b => b.put(rad)); },
-  async slett(nokkel) { await this._kjor('readwrite', b => b.delete(nokkel)); }
+  async put(rad) { await this._kjor('readwrite', b => b.put(this._medIndeks(rad))); },
+  async slett(nokkel) { await this._kjor('readwrite', b => b.delete(nokkel)); },
+  /** Antall usendte rader for brukeren, uten å lese dem. */
+  async antallUsendt(bruker) {
+    return (await this._kjor('readonly', b => b.index(this.INDEKS).count(IDBKeyRange.only(bruker)))) || 0;
+  }
 };
 
 if (typeof module !== 'undefined') module.exports = { lagFellesprosjekter };

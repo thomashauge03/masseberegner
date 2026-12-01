@@ -204,8 +204,9 @@ og hvem som slipper inn, styres fra adminbordet.
   prosjekt i fellesbasen → hoppes over. Samme navn, annet innhold → løpenummer
   som i importen.
 - De lokale prosjektene blir liggende som sikkerhetskopi; ingenting slettes
-  lokalt. At opplastingen er gjort, huskes per maskin og bruker i en ny
-  `massekalk.*`-nøkkel.
+  lokalt. At opplastingen er gjort, huskes per maskin i en ny
+  `massekalk.*`-nøkkel (`massekalk.fellesbase.opplastet`): neste bruker på
+  samme maskin laster ikke opp de samme prosjektene igjen.
 - Demoprosjektet (`saFrø`) sås fortsatt bare i et tomt lokalt lager, og bare i
   lokal modus – i fellesbasen er det ikke nødvendig, og likt innhold hindrer
   dubletter.

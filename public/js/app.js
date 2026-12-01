@@ -8188,7 +8188,7 @@ const App = {
     const ulagret = this.harUlagret();
     k.classList.toggle('ulagret', ulagret);
     k.title = ulagret ? 'Det er endringer som ikke er lagret' : 'Alt er lagret';
-    if (Lager.felles) Innlogging.oppdaterMerke();   // «ikke sendt» står ved siden av
+    if (Lager.felles) Innlogging.merkeSnart();   // «ikke sendt» står ved siden av (telles når det er stille)
   },
 
   async apneDialog() {
@@ -8409,6 +8409,31 @@ const App = {
     if (typeof Ror3d !== 'undefined') Ror3d.tegn();
   },
 
+  /**
+   * Et tomt, nytt prosjekt i stedet for det som står oppe – uten å spørre.
+   * Den som kaller, har tatt vare på det som sto (Ny spør først; et bytte av
+   * bruker i fellesbasen har lagret det under den forrige brukeren).
+   */
+  startNytt() {
+    /* Vegmalen tas med til neste veg. Star en tomt oppe, peker `P.mal` pa
+       tomtemalen, og den ville blitt tredd nedover den nye vegen. */
+    const vegen = this.P && this.P.anlegg && this.P.anlegg.find(a => a.type === 'veg');
+    const mal = Object.assign({}, vegen ? vegen.mal : StandardMal);
+    clearTimeout(this._autolagring);
+    this.P = this.nyttProsjekt();
+    this.P.anlegg[0].mal = mal;
+    this.tomPaneler();
+    this.tomHistorikk();
+    this._lagretSom = '';
+    this._aapnetSom = null;             // et nytt prosjekt eier ingen navn enna
+    this._konfliktLukket = null;
+    Kart.tegn();
+    TegningUI.vis(this.P);              // tegningene fra det forrige prosjektet ut av kartet
+    document.getElementById('prosjektnavn').value = this.P.navn;
+    this.malTilSkjema();
+    this.visLagretMerke();
+  },
+
   /* ---------------- knapper og felt ---------------- */
 
   koblingerUI() {
@@ -8432,22 +8457,8 @@ const App = {
           'Nytt prosjekt');
         if (!ja) return;
       }
-      /* Vegmalen tas med til neste veg. Star en tomt oppe, peker `P.mal` pa
-         tomtemalen, og den ville blitt tredd nedover den nye vegen. */
-      const vegen = this.P.anlegg && this.P.anlegg.find(a => a.type === 'veg');
-      const mal = Object.assign({}, vegen ? vegen.mal : StandardMal);
-      this.P = this.nyttProsjekt();
-      this.P.anlegg[0].mal = mal;
-      this.tomPaneler();
-      this.tomHistorikk();
-      this._lagretSom = '';
-      this._aapnetSom = null;             // et nytt prosjekt eier ingen navn enna
-      this._konfliktLukket = null;
-      Kart.tegn();
-      TegningUI.vis(this.P);              // tegningene fra det forrige prosjektet ut av kartet
-      id('prosjektnavn').value = this.P.navn;
+      this.startNytt();
       id('prosjektnavn').select();
-      this.malTilSkjema();
       // Uten dette blir man staende i redigeringsmodus og far ikke satt et
       // eneste punkt, uten at noe forteller hvorfor.
       Kart.settModus('tegn');

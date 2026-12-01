@@ -13,10 +13,13 @@
  *   det ned før de lokale kopiene fjernes.
  * - Økta som går ut midt i arbeidet, tar ikke prosjektet med seg: det ligger
  *   på maskinen og sendes når man er logget inn igjen.
+ * - Logger en ANNEN bruker inn, blir det forrige brukerens åpne prosjekt
+ *   lagret under ham og lukket; hans rader sendes aldri med den nye økta.
  */
 const Innlogging = {
-  OPPLASTET: 'massekalk.fellesbase.opplastet.',   // + bruker-id: første opplasting er gjort
+  OPPLASTET: 'massekalk.fellesbase.opplastet',   // første opplasting er gjort – per maskin, ikke per bruker
   INTERVALL: 60000,                               // ms mellom hver ny sending av det som ligger igjen
+  MERKEFRIST: 400,                                // ms: «ikke sendt»-merket telles ikke for hver endring
 
   app: null,
   base: null,
@@ -32,6 +35,8 @@ const Innlogging = {
   _fjerner: null,
   _iGang: false,
   _pauset: false,          // fjernetTilgang har satt autolagringen på vent
+  _sistInne: null,         // {id, epost}: den siste som var inne (Lager.felles var hans)
+  _merkeKlokke: null,
 
   /* ---------------- oppstart ---------------- */
 
@@ -64,6 +69,9 @@ const Innlogging = {
     this._slippPause();
     clearInterval(this._klokke);
     this._klokke = null;
+    clearTimeout(this._merkeKlokke);
+    this._merkeKlokke = null;
+    this._sistInne = null;
     if (this._lyttere) {
       window.removeEventListener('online', this._lyttere.online);
       window.removeEventListener('offline', this._lyttere.offline);
@@ -91,6 +99,18 @@ const Innlogging = {
   /** Etter en innlogging: tilgangen, så prosjektene. */
   async _etterInnlogging() {
     const bruker = this.base.bruker();
+    const forrige = this._sistInne;
+    if (forrige && bruker && forrige.id !== bruker.id) {
+      /* EN ANNEN ER LOGGET INN. Før noe ventes på: den forriges prosjekter
+         skal ikke sendes med denne økta (minuttet kunne gått midt i
+         tilgangssjekken), og det han hadde oppe, lagres under ham og lukkes. */
+      Lager.felles = null;
+      clearInterval(this._klokke);
+      this._klokke = null;
+      this._sistInne = null;
+      this.bruker = null;          // ellers ville en fjernet tilgang for den nye tatt den forriges rader
+      await this._byttBruker(forrige);
+    }
     let tilgang = null;
     try { tilgang = await this.base.harTilgang(); } catch (e) { tilgang = null; }
     if (tilgang === false) {
@@ -115,9 +135,42 @@ const Innlogging = {
     if (app && app.harUlagret && app.harUlagret() && app.planleggAutolagring) app.planleggAutolagring();
   },
 
+  /**
+   * En annen bruker har logget inn. Det som står oppe, er den forriges: det
+   * som ikke er lagret, skrives som hans usendte rad på maskinen (sendes når
+   * han logger inn igjen), og appen får et tomt prosjekt. Fikk det ikke
+   * skrives, lastes det ned som fil før det lukkes.
+   */
+  async _byttBruker(forrige) {
+    const app = this.app;
+    if (!app || !app.P) return;
+    clearTimeout(app._autolagring);
+    app.autolagringPause = (app.autolagringPause || 0) + 1;   // ingenting lagres under den nye mens vi bytter
+    try {
+      const hadde = app.harInnhold && app.harInnhold();
+      if (hadde && app.harUlagret && app.harUlagret()) {
+        try { await this._skrivApent(forrige); }
+        catch (e) {
+          try { await Lager.eksporterAlle([JSON.parse(JSON.stringify(app.P))]); }
+          catch (e2) {
+            // verken maskinen eller fila tok imot: prosjektet blir stående oppe, uten navn å lagre under
+            app._aapnetSom = null;
+            this._status('Fikk ikke tatt vare på det forrige brukerens prosjekt – det står oppe. Eksporter det til fil.');
+            return;
+          }
+        }
+      }
+      if (app.startNytt) app.startNytt();
+      if (hadde) this._status(`Det som sto oppe, er lukket – det ligger på maskinen under ${forrige.epost || 'den forrige brukeren'}.`);
+    } finally {
+      app.autolagringPause--;
+    }
+  },
+
   /** Brukeren er inne: prosjektene går til fellesbasen. */
   _inn(bruker) {
     this.bruker = bruker;
+    this._sistInne = bruker;
     Lager.felles = lagFellesprosjekter({
       base: this.base, buffer: Fellesbuffer, bruker,
       tegningslager: typeof Tegningslager !== 'undefined' ? Tegningslager : null
@@ -128,6 +181,7 @@ const Innlogging = {
   },
 
   _lytt() {
+    if (!this._klokke) this._klokke = setInterval(() => this._paNett(), this.INTERVALL);
     if (this._lyttere) return;
     this._lyttere = {
       online: () => { this.utenNett = false; this._paNett(); },
@@ -145,7 +199,6 @@ const Innlogging = {
     window.addEventListener('offline', this._lyttere.offline);
     document.addEventListener('click', this._lyttere.klikk, true);
     document.addEventListener('keydown', this._lyttere.taste);
-    this._klokke = setInterval(() => this._paNett(), this.INTERVALL);
   },
 
   /** Ved `online` og hvert minutt: tilgangen om den er ukjent, så det som ligger igjen. */
@@ -191,7 +244,12 @@ const Innlogging = {
     if (svar.feil.length) {
       this._status(svar.feil.map(f => `Fikk ikke sendt «${f.navn}»: ${f.melding}`).join(' · '));
     } else if (svar.konflikter.length) {
-      this._status(`«${svar.konflikter.join('», «')}» er endret av en annen – åpne og trykk Lagre for å velge.`);
+      const slettet = svar.slettet || [];
+      const endret = svar.konflikter.filter(n => !slettet.some(s => s.navn === n));
+      const deler = [];
+      if (endret.length) deler.push(`«${endret.join('», «')}» er endret av en annen`);
+      for (const s of slettet) deler.push(`«${s.navn}» er slettet av ${s.av || 'en annen'}`);
+      this._status(deler.join(' · ') + ' – åpne og trykk Lagre for å velge.');
     } else if (svar.sendt) {
       this._status(svar.sendt === 1 ? 'Sendt én endring til fellesbasen' : `Sendt ${svar.sendt} endringer til fellesbasen`);
     }
@@ -232,7 +290,7 @@ const Innlogging = {
   async _forsteOpplasting() {
     const bruker = this.bruker;
     if (!bruker || !Lager.felles) return;
-    const nokkel = this.OPPLASTET + bruker.id;
+    const nokkel = this.OPPLASTET;
     try { if (localStorage.getItem(nokkel) != null) return; } catch (e) { /* uten lagring: prøv */ }
     const huskOpplastet = () => { try { localStorage.setItem(nokkel, new Date().toISOString()); } catch (e) { /* neste gang */ } };
 
@@ -335,9 +393,10 @@ const Innlogging = {
   /* ---------------- tilgangen fjernet ---------------- */
 
   /**
-   * Usendt arbeid lastes ned som fil, så fjernes de lokale kopiene, brukeren
-   * logges ut, og innloggingssiden sier hvorfor. `this.klar` venter på neste
-   * innlogging.
+   * Usendt arbeid lastes ned som fil, og brukeren svarer på om fila ble
+   * lagret. Bare et uttrykkelig ja fjerner de usendte kopiene; de sendte
+   * fjernes alltid (de ligger i basen). Så logges brukeren ut, og
+   * innloggingssiden sier hvorfor. `this.klar` venter på neste innlogging.
    */
   fjernetTilgang() {
     if (this._fjerner) return this._fjerner;
@@ -364,39 +423,50 @@ const Innlogging = {
       }
       const harApent = () => varInne && app && app.P && app.harUlagret && app.harUlagret();
       let filFeilet = false;
+      let beholdUsendte = false;     // R13: de usendte fjernes bare når brukeren sier at fila er lagret
       if (usendte.length || harApent()) {
         await this._dialog('Ingen tilgang',
           'Du har ikke lenger tilgang til HM Grunnlag. Du har endringer som ikke er sendt – last dem ned som fil først.',
           [{ tekst: 'Last ned fila', verdi: true, primaer: true }]);
-        /* Også når dialogen ble lukket: fila er det eneste som er igjen av
-           arbeidet når kopiene fjernes. Det åpne prosjektet leses NÅ, etter
-           dialogen, og erstatter en rad med samme navn. */
+        /* Også når dialogen ble lukket: fila lages uansett. Det åpne
+           prosjektet leses NÅ, etter dialogen, og erstatter en rad med samme navn. */
         const data = usendte.map(r => r.data);
         if (harApent()) {
           const apent = JSON.parse(JSON.stringify(app.P));
           const i = data.findIndex(d => d && d.navn === apent.navn);
           if (i >= 0) data[i] = apent; else data.push(apent);
         }
-        try { await Lager.eksporterAlle(data); }
-        catch (e) {
+        try {
+          await Lager.eksporterAlle(data);
+          /* At nettleseren laget fila, betyr ikke at den er lagret – den kan
+             være avbrutt eller havnet et sted ingen finner den. Det spørres. */
+          const lagret = await this._dialog('Fila med endringene',
+            'Fikk du lagret fila? Svarer du nei, blir endringene som ikke er sendt, liggende på maskinen.',
+            [{ tekst: 'Nei', verdi: false }, { tekst: 'Ja, den er lagret', verdi: true, primaer: true }]);
+          beholdUsendte = lagret !== true;
+        } catch (e) {
           filFeilet = true;
+          beholdUsendte = true;
           this._status('Klarte ikke lage fila: ' + ((e && e.message) || e));
-          /* «Ligger fortsatt på maskinen» skal være sant også for det åpne
-             prosjektet: endringer som bare fantes i minnet, skrives som en
-             usendt rad for denne brukeren – samme form som en lagring. */
-          if (harApent() && bruker) {
-            try { await this._skrivApent(bruker); } catch (e2) { /* fila og raden feilet begge: prosjektet står fortsatt oppe */ }
-          }
+        }
+        /* «Ligger fortsatt på maskinen» skal være sant også for det åpne
+           prosjektet: endringer som bare fantes i minnet, skrives som en
+           usendt rad for denne brukeren – samme form som en lagring. */
+        if (beholdUsendte && harApent() && bruker) {
+          try { await this._skrivApent(bruker); } catch (e2) { /* fila og raden feilet begge: prosjektet står fortsatt oppe */ }
         }
       }
-      // fikk vi ikke laget fila, er kopiene på maskinen det eneste som er igjen: de blir liggende
-      if (felles && !filFeilet) { try { await felles.fjernLokaleKopier(); } catch (e) { /* tas neste gang */ } }
+      /* Uten bekreftet fil er kopiene på maskinen det eneste som er igjen av
+         det usendte: det blir liggende under denne brukeren (ingen andre ser
+         det, og det sendes hvis tilgangen kommer tilbake). Det sendte går. */
+      if (felles) { try { await felles.fjernLokaleKopier({ bareSendte: beholdUsendte }); } catch (e) { /* tas neste gang */ } }
       try { await this.base.loggUt(); } catch (e) { /* ute er ute */ }
       this.bruker = null;
       for (const id of ['knappBruker', 'brukerpanel']) { const e = document.getElementById(id); if (e) e.remove(); }
       await this.oppdaterMerke();
       this.klar = this.visInnlogging('Du har ikke tilgang til HM Grunnlag. Kontakt den som styrer adminbordet.'
-        + (filFeilet ? ' Fila med endringene som ikke er sendt, kunne ikke lages – de ligger fortsatt på maskinen.' : ''))
+        + (filFeilet ? ' Fila med endringene som ikke er sendt, kunne ikke lages – de ligger fortsatt på maskinen.'
+          : beholdUsendte ? ' Endringene som ikke er sendt, er ikke slettet – de ligger fortsatt på maskinen.' : ''))
         .then(() => { this._fjerner = null; return this._etterInnlogging(); })
         .catch(() => { /* siden står */ });
     })();
@@ -464,8 +534,8 @@ const Innlogging = {
 
   /**
    * Dialog i samme form som `App.bekreft`, med egne knapper. Lukk og Escape gir
-   * null. Enter gjør ingenting: et valg om andres arbeid tas ikke med et
-   * tilfeldig tastetrykk.
+   * null. Fokus står på Lukk, ikke på et valg: et tilfeldig Enter lukker
+   * dialogen (null) og velger ingenting om andres arbeid.
    */
   _dialog(tittel, tekst, knapper) {
     return new Promise(los => {
@@ -494,12 +564,20 @@ const Innlogging = {
       });
       document.addEventListener('keydown', taste);
       boks.classList.remove('skjult');
-      const forst = innhold.querySelector('.primaer') || innhold.querySelector('[data-valg]');
-      if (forst) forst.focus();
+      try { lukkeknapp.focus(); } catch (e) { /* ingen fokus */ }
     });
   },
 
   /* ---------------- merket og brukerknappen ---------------- */
+
+  /**
+   * Merket etter en endring: telles når det har vært stille en liten stund,
+   * ikke for hver endring (appen kaller det etter hver beregning).
+   */
+  merkeSnart() {
+    clearTimeout(this._merkeKlokke);
+    this._merkeKlokke = setTimeout(() => { this._merkeKlokke = null; this.oppdaterMerke(); }, this.MERKEFRIST);
+  },
 
   /** «Ikke sendt» på Lagre-knappen, og brukerknappen i takt med nettet. */
   async oppdaterMerke() {

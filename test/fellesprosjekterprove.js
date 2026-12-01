@@ -206,7 +206,8 @@ async function kaster(f) {
     const synk = await s.ola.synk();
     paastand('synk hopper over rader med åpen konflikt',
       synk.sendt === 0 && synk.igjen === 1 && synk.konflikter.includes('Prøvevegen')
-      && s.lager.kall.length === forKall && s.levende('Prøvevegen').data.anlegg[0].x === 'kari',
+      && s.lager.kall.length === forKall && s.levende('Prøvevegen').data.anlegg[0].x === 'kari'
+      && synk.slettet.length === 0,
       JSON.stringify(synk));
 
     const hentet = await s.ola.hentFraBasen('Prøvevegen');
@@ -237,6 +238,11 @@ async function kaster(f) {
       svar.konflikt && svar.konflikt.slettet_av === 'kari@hm.no' && svar.konflikt.slettet
       && !s.levende('Prøvevegen'),
       JSON.stringify(svar));
+    const synkSlettet = await s.ola.synk();
+    paastand('synk sier hvem som slettet, når konflikten er en sletting',
+      synkSlettet.konflikter.includes('Prøvevegen')
+      && synkSlettet.slettet.length === 1 && synkSlettet.slettet[0].navn === 'Prøvevegen'
+      && synkSlettet.slettet[0].av === 'kari@hm.no', JSON.stringify(synkSlettet));
 
     // «Gjenopprett med mine endringer»: glemKonflikt + lagreSomNy under samme navn
     await s.ola.glemKonflikt('Prøvevegen');
@@ -377,6 +383,14 @@ async function kaster(f) {
       && (await s.ola.ikkeSendt()) === 0
       && !(await s.ola.liste()).some(p => p.navn === 'Karis veg'),
       JSON.stringify(synk));
+    await s.ola.lagre('Olas sendte', prosjekt('Olas sendte', 1));
+    s.olaBase.nede = true;
+    await s.ola.lagre('Olas usendte', prosjekt('Olas usendte', 1));
+    s.olaBase.nede = false;
+    await s.ola.fjernLokaleKopier({ bareSendte: true });
+    paastand('fjernLokaleKopier med bareSendte lar de usendte ligge',
+      !rad(s.olaBuffer, OLA, 'Olas sendte') && rad(s.olaBuffer, OLA, 'Olas usendte')
+      && rad(s.olaBuffer, OLA, 'Olas usendte').sendt === false && rad(s.olaBuffer, KARI, 'Karis veg'));
     await s.ola.fjernLokaleKopier();
     paastand('fjernLokaleKopier tar bare denne brukerens rader',
       s.olaBuffer.m.size === 1 && rad(s.olaBuffer, KARI, 'Karis veg'));

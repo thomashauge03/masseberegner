@@ -193,7 +193,7 @@ const Nettlesertest = {
           i bakgrunnen og ville rotet i prosjektet under dem som kom etter. */
     /* `bare` er for den som jobber med én ting: `Nettlesertest.kjor(['rorKart'])`
        kjører de prøvene med samme oppsett og opprydding som hele runden. */
-    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'fellesLokalModus', 'fellesInnlogging', 'fellesKonflikt', 'fellesOpplasting', 'tegneLinje', 'profilverktoy', 'hoyder',
+    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'fellesLokalModus', 'fellesInnlogging', 'fellesKonflikt', 'fellesOpplasting', 'fellesUtenNett', 'fellesLagringUnderveis', 'fellesBrukerbytte', 'fellesbufferTelling', 'tegneLinje', 'profilverktoy', 'hoyder',
       'veiklasser', 'tverrprofil', 'grenser', 'eksport', 'linjeredigering',
       'autolagring', 'overskriving', 'tverrsnittAvlesning', 'pdfrapport',
       'pdfavlesning', 'pdfLerret', 'rapport', 'paneler', 'flereAnlegg', 'tverrsnittEnsidig',
@@ -518,14 +518,16 @@ const Nettlesertest = {
     kari.innlogget = { id: KARI.id, epost: KARI.epost };
 
     const m = new Map();
-    const foerBuffer = { alle: Fellesbuffer.alle, hent: Fellesbuffer.hent, put: Fellesbuffer.put, slett: Fellesbuffer.slett };
+    const foerBuffer = { alle: Fellesbuffer.alle, hent: Fellesbuffer.hent, put: Fellesbuffer.put, slett: Fellesbuffer.slett,
+      antallUsendt: Fellesbuffer.antallUsendt };
     Object.assign(Fellesbuffer, {
       async alle() { return [...m.values()].map(klon); },
       async hent(n) { return m.has(n) ? klon(m.get(n)) : null; },
       async put(r) { m.set(r.nokkel, klon(r)); },
-      async slett(n) { m.delete(n); }
+      async slett(n) { m.delete(n); },
+      async antallUsendt(bruker) { return [...m.values()].filter(r => r.bruker === bruker && !r.sendt).length; }
     });
-    const nokler = [OLA, KARI].map(u => 'massekalk.fellesbase.opplastet.' + u.id);
+    const nokler = ['massekalk.fellesbase.opplastet'].concat([OLA, KARI].map(u => 'massekalk.fellesbase.opplastet.' + u.id));
     const foerNokler = nokler.map(k => localStorage.getItem(k));
     const felt = document.getElementById('prosjektnavn');
     const foer = {
@@ -567,6 +569,7 @@ const Nettlesertest = {
       nokler.forEach((k, i) => {
         if (foerNokler[i] == null) localStorage.removeItem(k); else localStorage.setItem(k, foerNokler[i]);
       });
+      App._autolagreIgjen = null;
       App.bekreft = foer.bekreft;
       App.apne = foer.apne;
       Lager.lastNed = foer.lastNed;
@@ -595,7 +598,7 @@ const Nettlesertest = {
 
   async fellesInnlogging() {
     await this.medFellesbase(async ({ base, OLA, m, lager, levende, settProsjekt, prefiks }) => {
-      localStorage.setItem('massekalk.fellesbase.opplastet.' + OLA.id, '1');
+      localStorage.setItem('massekalk.fellesbase.opplastet', '1');
       const side = () => document.getElementById('innlogging');
 
       /* -- utlogget: siden kommer, feil passord står, riktig passord slipper inn -- */
@@ -662,9 +665,19 @@ const Nettlesertest = {
       App.P._prove = 'siste endring';
       const lastNed = this.knappMedTekst(document.getElementById('dialoginnhold'), 'Last ned fila');
       if (lastNed) lastNed.click();
+      // R13: kopiene fjernes først når brukeren sier at fila er lagret
+      await this.ventTil(() => this.dialogTekst().includes('Fikk du lagret fila?'));
+      this.sjekk('  og spør om fila ble lagret før noe fjernes',
+        this.dialogTekst().includes('Fikk du lagret fila?') && !side()
+        && [...m.values()].some(r => r.bruker === OLA.id && !r.sendt),
+        this.dialogTekst());
+      const ja = this.knappMedTekst(document.getElementById('dialoginnhold'), 'Ja, den er lagret');
+      this.sjekk('  med «Ja, den er lagret» og «Nei»',
+        !!ja && !!this.knappMedTekst(document.getElementById('dialoginnhold'), 'Nei'));
+      if (ja) ja.click();
       await this.ventTil(() => side() && side().textContent.includes('Du har ikke tilgang'));
       await lagring;
-      this.sjekk('fjernet tilgang tilbyr nedlasting og fjerner kopiene',
+      this.sjekk('fjernet tilgang tilbyr nedlasting og fjerner kopiene etter et ja',
         nedlastet.length === 1 && [...m.values()].filter(r => r.bruker === OLA.id).length === 0,
         nedlastet.length + ' nedlastinger, ' + m.size + ' rader igjen');
       const fil = nedlastet.length ? JSON.parse([].concat(nedlastet[0].innhold).join('')) : null;
@@ -688,10 +701,12 @@ const Nettlesertest = {
       Innlogging.stopp();
       this.sjekk('  og pausen slippes igjen', App.autolagringPause === pauseFoer, String(App.autolagringPause));
 
-      /* -- fila kunne ikke lages: da fjernes ingenting -- */
+      /* -- fila kunne ikke lages: det usendte blir liggende -- */
+      const foerEksport = Lager.eksporterAlle;
       base.tilgang = true;
       base.innlogget = { id: OLA.id, epost: OLA.epost };
       await Innlogging.start(App, base);
+      await Lager.felles.lagre(prefiks + 'sendt før', { navn: prefiks + 'sendt før', anlegg: [] });
       base.nede = true;
       await Lager.felles.lagre(prefiks + 'reddet', { navn: prefiks + 'reddet', anlegg: [] });
       base.nede = false;
@@ -710,6 +725,8 @@ const Nettlesertest = {
       await this.ventTil(() => side());
       this.sjekk('fila feilet: de usendte radene blir liggende',
         [...m.values()].some(r => r.bruker === OLA.id && r.navn === prefiks + 'reddet' && !r.sendt), m.size + ' rader');
+      this.sjekk('  og det sendte fjernes', ![...m.values()].some(r => r.navn === prefiks + 'sendt før'));
+      this.sjekk('  og det spørres ikke om fila (den finnes ikke)', !this.dialogTekst().includes('Fikk du lagret fila?'));
       this.sjekk('  og innloggingssiden sier det',
         !!side() && side().textContent.includes('ligger fortsatt på maskinen'), side() ? side().textContent : '');
       const apenRad = [...m.values()].find(r => r.bruker === OLA.id && r.navn === apentNavn);
@@ -718,6 +735,46 @@ const Nettlesertest = {
         apenRad ? JSON.stringify({ sendt: apenRad.sendt, prove: apenRad.data && apenRad.data._prove }) : 'ingen rad');
       Innlogging.stopp();
       m.clear();
+      Lager.eksporterAlle = foerEksport;
+
+      /* -- R13: «Nei» (eller lukket) på «Fikk du lagret fila?»: det usendte blir liggende -- */
+      for (const svar of ['Nei', 'Lukk']) {
+        base.tilgang = true;
+        base.innlogget = { id: OLA.id, epost: OLA.epost };
+        await Innlogging.start(App, base);
+        const usendtNavn = prefiks + 'nei usendt ' + svar, sendtNavn = prefiks + 'nei sendt ' + svar;
+        await Lager.felles.lagre(sendtNavn, { navn: sendtNavn, anlegg: [] });
+        base.nede = true;
+        await Lager.felles.lagre(usendtNavn, { navn: usendtNavn, anlegg: [] });
+        base.nede = false;
+        const apentNei = prefiks + 'nei apent ' + svar;
+        settProsjekt(apentNei);
+        App._aapnetSom = apentNei;
+        App.P._prove = 'bare i minnet';
+        nedlastet.length = 0;
+        base.tilgang = false;
+        const f = Innlogging.fjernetTilgang();
+        await this.ventTil(() => this.dialogTekst().includes('ikke lenger tilgang'));
+        const ln = this.knappMedTekst(document.getElementById('dialoginnhold'), 'Last ned fila');
+        if (ln) ln.click();
+        await this.ventTil(() => this.dialogTekst().includes('Fikk du lagret fila?'));
+        if (svar === 'Nei') {
+          const nei = this.knappMedTekst(document.getElementById('dialoginnhold'), 'Nei');
+          if (nei) nei.click();
+        } else document.getElementById('dialogLukk').click();
+        await f;
+        await this.ventTil(() => side());
+        const mine = [...m.values()].filter(r => r.bruker === OLA.id);
+        this.sjekk(`«${svar}» på spørsmålet om fila: det usendte blir liggende, det sendte fjernes`,
+          nedlastet.length === 1 && mine.some(r => r.navn === usendtNavn && !r.sendt) && !mine.some(r => r.navn === sendtNavn),
+          mine.map(r => r.navn + (r.sendt ? ' (sendt)' : '')).join(', '));
+        this.sjekk('  og det åpne prosjektet er skrevet til maskinen',
+          mine.some(r => r.navn === apentNei && !r.sendt && r.data && r.data._prove === 'bare i minnet'));
+        this.sjekk('  og innloggingssiden sier det', !!side() && side().textContent.includes('ligger fortsatt på maskinen'),
+          side() ? side().textContent : '');
+        Innlogging.stopp();
+        m.clear();
+      }
 
       /* -- uten tilgang fra start: tydelig beskjed, ingen prosjekter -- */
       lager.rader.push({ navn: prefiks + 'hemmelig', data: { navn: 'x', anlegg: [] }, versjon: 1,
@@ -787,7 +844,7 @@ const Nettlesertest = {
 
   async fellesKonflikt() {
     await this.medFellesbase(async ({ base, kari, OLA, lagreKall, levende, settProsjekt, prefiks }) => {
-      localStorage.setItem('massekalk.fellesbase.opplastet.' + OLA.id, '1');
+      localStorage.setItem('massekalk.fellesbase.opplastet', '1');
       base.innlogget = { id: OLA.id, epost: OLA.epost };
       await Innlogging.start(App, base);
       const spurt = [];
@@ -819,6 +876,9 @@ const Nettlesertest = {
       this.sjekk('  med Hent deres versjon og Lagre min som kopi',
         !!this.knappMedTekst(document.getElementById('dialoginnhold'), 'Hent deres versjon')
         && !!this.knappMedTekst(document.getElementById('dialoginnhold'), 'Lagre min som kopi'));
+      // et tilfeldig Enter skal ikke velge noe om andres arbeid
+      this.sjekk('  og fokus står på Lukk, ikke på et valg', document.activeElement === document.getElementById('dialogLukk'),
+        document.activeElement ? document.activeElement.textContent : 'ingen');
 
       // autolagringen står mens valget ikke er tatt
       const kallMedDialog = lagreKall();
@@ -972,11 +1032,24 @@ const Nettlesertest = {
       this.sjekk('  og notisen sier at prosjektene er felles',
         this.dialogTekst().includes('Prosjektene ligger i fellesbasen. Alle med tilgang ser dem.'));
       document.getElementById('dialog').classList.add('skjult');
+
+      /* -- synk: en sletting sies som sletting, ikke som «endret» -- */
+      const n8 = prefiks + 'slettet i synk';
+      await Lager.felles.lagre(n8, { navn: n8, anlegg: [] });
+      await kari.slett(n8, levende(n8).versjon);
+      base.nede = true;
+      await Lager.felles.lagre(n8, { navn: n8, anlegg: [], _prove: 'ola' });
+      base.nede = false;
+      await Lager.felles.synk();               // konflikten står på raden
+      await Innlogging.synk();
+      this.sjekk('synk: slettet av en annen sies som slettet, med hvem',
+        String(App._sisteStatus).includes(`«${n8}» er slettet av kari@hm.no`) && !String(App._sisteStatus).includes('endret av'),
+        App._sisteStatus);
     });
   },
 
   async fellesOpplasting() {
-    await this.medFellesbase(async ({ base, lager, OLA, prefiks, levende, lagreKall }) => {
+    await this.medFellesbase(async ({ base, lager, OLA, KARI, prefiks, levende, lagreKall }) => {
       const a = { navn: prefiks + 'a', anlegg: [{ type: 'veg', ip: [] }], _prove: 'a' };
       const b = { navn: prefiks + 'b', anlegg: [{ type: 'veg', ip: [] }], _prove: 'b' };
       await Lager._lagre(a.navn, a);
@@ -991,8 +1064,9 @@ const Nettlesertest = {
         !!levende(a.navn) && !levende(b.navn)
         && String(Innlogging.oppsummering).includes('1 lastet opp, 1 fantes fra før'),
         Innlogging.oppsummering);
-      this.sjekk('  og det huskes for brukeren på maskinen',
-        localStorage.getItem('massekalk.fellesbase.opplastet.' + OLA.id) != null);
+      this.sjekk('  og det huskes for maskinen, ikke per bruker',
+        localStorage.getItem('massekalk.fellesbase.opplastet') != null
+        && localStorage.getItem('massekalk.fellesbase.opplastet.' + OLA.id) == null);
       this.sjekk('de lokale prosjektene blir liggende',
         !!(await Lager._hent(a.navn)) && !!(await Lager._hent(b.navn)));
 
@@ -1001,6 +1075,17 @@ const Nettlesertest = {
       const foer = lagreKall();
       await Innlogging.start(App, base);
       this.sjekk('andre innlogging laster ikke opp på nytt', lagreKall() === foer, (lagreKall() - foer) + ' nye kall');
+      // en annen bruker på samme maskin: de lokale prosjektene er alt lastet opp
+      Innlogging.stopp();
+      Lager.felles = null;
+      base.innlogget = { id: KARI.id, epost: KARI.epost };
+      await Innlogging.start(App, base);
+      this.sjekk('  heller ikke for en annen bruker på samme maskin', lagreKall() === foer && Innlogging.bruker.id === KARI.id,
+        (lagreKall() - foer) + ' nye kall');
+      Innlogging.stopp();
+      Lager.felles = null;
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
 
       /* Tegningsoppryddingen i felles modus: en tegning som bare et lokalt
          prosjekt (sikkerhetskopien) bruker, skal ikke slettes. */
@@ -1046,6 +1131,227 @@ const Nettlesertest = {
         lagt.length === 1 && lagt[0] === a.navn + ' (2)' && !!levende(a.navn + ' (2)')
         && levende(a.navn + ' (2)').data._prove === 'import', lagt.join(', '));
     });
+  },
+
+  /** Uten nett: gårsdagens prosjekter (alt sendt) står i lista og kan åpnes. */
+  async fellesUtenNett() {
+    await this.medFellesbase(async ({ base, OLA, prefiks, levende, settProsjekt }) => {
+      localStorage.setItem('massekalk.fellesbase.opplastet', '1');
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+      const navn = prefiks + 'i går';
+      settProsjekt(navn);
+      App.P._prove = 'sendt i går';
+      await App.lagre();
+      this.sjekk('uten nett: prosjektet er sendt først', !!levende(navn) && (await Lager.felles.ikkeSendt()) === 0);
+      settProsjekt(prefiks + 'noe annet');
+      App._lagretSom = JSON.stringify(App.P);     // ingenting ulagret: åpningen spør ikke
+      base.nede = true;
+      try {
+        await App.apneDialog();
+        const el = document.querySelector(`#dialoginnhold [data-navn="${CSS.escape(navn)}"]`);
+        this.sjekk('uten nett: det sendte prosjektet står i lista', !!el, this.dialogTekst());
+        this.sjekk('  merket som lokal kopi uten nett', !!el && el.textContent.includes('Uten nett – lokal kopi'),
+          el ? el.textContent : '');
+        this.sjekk('  og notisen sier at lista er kopiene på maskinen',
+          this.dialogTekst().includes('Uten nett – lista viser kopiene på denne maskinen.'), this.dialogTekst());
+        if (el) el.click();
+        await this.ventTil(() => App.P.navn === navn && App.P._prove === 'sendt i går');
+        this.sjekk('  og det kan åpnes', App.P.navn === navn && App.P._prove === 'sendt i går', App.P.navn);
+      } finally {
+        base.nede = false;
+        document.getElementById('dialog').classList.add('skjult');
+      }
+    });
+  },
+
+  /**
+   * En endring som gjøres mens en lagring henger på nettet, er ikke lagret når
+   * lagringen kommer fram – og den lagres neste gang. Og en autolagring som
+   * fyrer mens den forrige sender, lagrer endringen når den er ferdig.
+   */
+  async fellesLagringUnderveis() {
+    await this.medFellesbase(async ({ base, OLA, m, prefiks, levende, settProsjekt }) => {
+      localStorage.setItem('massekalk.fellesbase.opplastet', '1');
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+      const navn = prefiks + 'underveis';
+      settProsjekt(navn);
+      App._aapnetSom = navn;
+      let slipp = null;
+      const hold = () => { slipp = null; base.forLagre = () => new Promise(r => { slipp = r; }); };
+      const slippHold = () => { base.forLagre = null; if (slipp) slipp(); };
+      App.autolagringPause--;
+      try {
+        // autolagringen
+        App.P._prove = 'før';
+        hold();
+        const a1 = App.autolagre();
+        await this.ventTil(() => slipp);
+        App.P._prove = 'under lagringen';
+        slippHold();
+        await a1;
+        clearTimeout(App._autolagring);
+        const rad = m.get(OLA.id + '\u0000' + navn);
+        this.sjekk('endring under en autolagring som henger: fortsatt ulagret etterpå',
+          App.harUlagret() && levende(navn) && levende(navn).data._prove === 'før', `harUlagret=${App.harUlagret()}`);
+        this.sjekk('  og den lokale kopien har det som ble lagret, ikke endringen',
+          !!rad && rad.data._prove === 'før', rad ? rad.data._prove : 'ingen rad');
+        await App.autolagre();
+        this.sjekk('  og neste autolagring lagrer endringen',
+          !App.harUlagret() && levende(navn).data._prove === 'under lagringen', levende(navn).data._prove);
+
+        // Lagre-knappen
+        App.P._prove = 'lagre før';
+        hold();
+        const l1 = App.lagre();
+        await this.ventTil(() => slipp);
+        App.P._prove = 'lagre under';
+        slippHold();
+        await l1;
+        clearTimeout(App._autolagring);
+        this.sjekk('endring under Lagre som henger: fortsatt ulagret etterpå',
+          App.harUlagret() && levende(navn).data._prove === 'lagre før', `harUlagret=${App.harUlagret()}`);
+        await App.autolagre();
+        this.sjekk('  og neste autolagring lagrer den', !App.harUlagret() && levende(navn).data._prove === 'lagre under');
+
+        // en autolagring som kommer mens den forrige sender, lagrer når den er ferdig
+        App.P._prove = 'første';
+        hold();
+        const b1 = App.autolagre();
+        await this.ventTil(() => slipp);
+        App.P._prove = 'andre';
+        const b2 = App.autolagre();
+        slippHold();
+        await Promise.all([b1, b2]);
+        clearTimeout(App._autolagring);
+        this.sjekk('autolagring mens en annen sender: endringen lagres når den første er ferdig',
+          !App.harUlagret() && levende(navn).data._prove === 'andre', levende(navn).data._prove);
+      } finally {
+        App.autolagringPause++;
+        base.forLagre = null;
+        if (slipp) slipp();
+        clearTimeout(App._autolagring);
+      }
+    });
+  },
+
+  /**
+   * En annen bruker logger inn på samme maskin: det forrige brukerens åpne
+   * prosjekt blir ikke med, og hans rader sendes aldri med den nye økta.
+   */
+  async fellesBrukerbytte() {
+    await this.medFellesbase(async ({ base, OLA, KARI, m, lager, prefiks, settProsjekt }) => {
+      localStorage.setItem('massekalk.fellesbase.opplastet', '1');
+      const side = () => document.getElementById('innlogging');
+      App.bekreft = () => Promise.resolve(true);
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+
+      /* -- Ola endrer uten nett og logger ut, Kari logger inn -- */
+      const navn = prefiks + 'olas';
+      settProsjekt(navn);
+      App.P._prove = 'ola';
+      base.nede = true;
+      App.autolagringPause--;
+      try { await Innlogging.loggUt(); } finally { App.autolagringPause++; }
+      await this.ventTil(() => side());
+      base.nede = false;
+      this.fyllInnlogging(KARI.epost, KARI.passord);
+      await this.ventTil(() => !side() && Innlogging.bruker && Innlogging.bruker.id === KARI.id);
+      await Innlogging.klar;
+      App.autolagringPause--;
+      try { await App.autolagre(); } finally { App.autolagringPause++; }
+      clearTimeout(App._autolagring);
+      this.sjekk('ny bruker: det forriges prosjekt står ikke åpent',
+        App.P.navn !== navn && !App.harInnhold() && App._aapnetSom === null, `${App.P.navn} / ${App._aapnetSom}`);
+      this.sjekk('  og Kari har ikke lagret noe under Olas navn',
+        !lager.rader.some(r => r.navn === navn) && !lager.kall.some(k => k.hva === 'lagre' && k.epost === KARI.epost),
+        JSON.stringify(lager.kall.filter(k => k.epost === KARI.epost)));
+      const olas = m.get(OLA.id + '\u0000' + navn);
+      this.sjekk('  og Olas endring ligger på maskinen under Ola, ikke sendt',
+        !!olas && olas.bruker === OLA.id && !olas.sendt && olas.data._prove === 'ola',
+        olas ? JSON.stringify({ sendt: olas.sendt, prove: olas.data._prove }) : 'ingen rad');
+      Innlogging.stopp();
+      Lager.felles = null;
+      m.clear();
+
+      /* -- Olas økt går ut med noe usendt, Kari logger inn: Olas rader sendes ikke med Karis økt -- */
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+      const usendt = prefiks + 'olas usendte';
+      base.nede = true;
+      await Lager.felles.lagre(usendt, { navn: usendt, anlegg: [] });
+      base.nede = false;
+      settProsjekt(prefiks + 'olas åpne');
+      App.P._prove = 'olas åpne';
+      base.utlopt = true;
+      Innlogging.vedFeil(Object.assign(new Error('JWT expired'), { status: 401, code: 'PGRST301' }));
+      await this.ventTil(() => side());
+      const ekteTilgang = base.harTilgang;
+      let slipp = null;
+      base.harTilgang = async () => { await new Promise(r => { slipp = r; }); return ekteTilgang(); };
+      try {
+        this.fyllInnlogging(KARI.epost, KARI.passord);
+        await this.ventTil(() => slipp);
+        await Innlogging._paNett();          // minuttet går mens tilgangen sjekkes
+      } finally {
+        base.harTilgang = ekteTilgang;
+        if (slipp) slipp();
+      }
+      await Innlogging.klar;
+      this.sjekk('utløpt økt, ny bruker: Olas rader sendes ikke med Karis økt',
+        !lager.kall.some(k => k.hva === 'lagre' && k.epost === KARI.epost) && !lager.rader.some(r => r.navn === usendt),
+        JSON.stringify(lager.kall.filter(k => k.epost === KARI.epost)));
+      const igjen = m.get(OLA.id + '\u0000' + usendt);
+      this.sjekk('  og de ligger fortsatt under Ola', !!igjen && !igjen.sendt);
+      const apent = m.get(OLA.id + '\u0000' + prefiks + 'olas åpne');
+      this.sjekk('  og Olas åpne prosjekt er lagret under Ola og lukket',
+        !!apent && !apent.sendt && apent.data._prove === 'olas åpne' && App.P._prove !== 'olas åpne' && !App.harInnhold(),
+        apent ? 'rad finnes' : 'ingen rad');
+      Innlogging.stopp();
+      Lager.felles = null;
+      m.clear();
+
+      /* -- samme bruker logger inn igjen etter utløpt økt: prosjektet står (som før) -- */
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+      const egen = prefiks + 'olas egen';
+      settProsjekt(egen);
+      App.P._prove = 'står';
+      base.utlopt = true;
+      Innlogging.vedFeil(Object.assign(new Error('JWT expired'), { status: 401, code: 'PGRST301' }));
+      await this.ventTil(() => side());
+      this.fyllInnlogging(OLA.epost, OLA.passord);
+      await this.ventTil(() => !side());
+      await Innlogging.klar;
+      this.sjekk('samme bruker igjen: prosjektet står åpent', App.P.navn === egen && App.P._prove === 'står');
+    });
+  },
+
+  /** «Ikke sendt»-tallet telles i IndexedDB uten å lese prosjektene. Prøvens egne rader, ryddes etterpå. */
+  async fellesbufferTelling() {
+    if (typeof indexedDB === 'undefined' || typeof Fellesbuffer.antallUsendt !== 'function') {
+      this.sjekk('Fellesbuffer.antallUsendt finnes', false);
+      return;
+    }
+    const bruker = '__prove_telling_' + Date.now();
+    const rad = (navn, sendt) => ({ nokkel: bruker + '\u0000' + navn, bruker, navn, endret: '1', data: { navn, stor: 'x'.repeat(1000) },
+      versjon: sendt ? 1 : null, sendt, konflikt: null, gammeltNavn: null });
+    const rader = [rad('a', false), rad('b', false), rad('c', true)];
+    try {
+      for (const r of rader) await Fellesbuffer.put(r);
+      this.sjekk('to usendte og én sendt gir 2', (await Fellesbuffer.antallUsendt(bruker)) === 2);
+      await Fellesbuffer.put(Object.assign(rad('a', true)));
+      this.sjekk('  og når den ene blir sendt, 1', (await Fellesbuffer.antallUsendt(bruker)) === 1);
+      this.sjekk('  og en annen bruker teller 0', (await Fellesbuffer.antallUsendt(bruker + 'x')) === 0);
+      const hentet = await Fellesbuffer.hent(bruker + '\u0000b');
+      this.sjekk('  og raden kommer tilbake som den ble lagt inn', !!hentet && hentet.data.stor.length === 1000 && hentet.sendt === false);
+      const fp = lagFellesprosjekter({ base: {}, buffer: Fellesbuffer, bruker: { id: bruker } });
+      this.sjekk('  og Fellesprosjekter.ikkeSendt bruker tellingen', (await fp.ikkeSendt()) === 1);
+    } finally {
+      for (const r of rader) { try { await Fellesbuffer.slett(r.nokkel); } catch (e) { /* ryddes neste gang */ } }
+    }
   },
 
   /* ---------------- 2. lagring ---------------- */
