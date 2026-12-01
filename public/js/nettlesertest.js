@@ -12305,7 +12305,11 @@ ${rader.join('\n')}
          innenfor kartet, og mens det står på, ignorerer Leaflet neste
          `setView`. Da sto kartet på zoom 16 da «forleng»-klikket kom, 14 px
          var 18 m, og klikket 15 m bak enden ble tatt som et klikk på streken.
-         Om det animeres, avhenger av hvor bredt kartet er. */
+         Om det animeres, avhenger av hvor bredt kartet er. Står en animasjon
+         fra før på, gjør Leaflet ingenting med `setView` i det hele tatt –
+         også med `animate: false` – så prøven venter til kartet står stille. */
+      const stille = async () => { for (let i = 0; i < 80 && Kart.kart._animatingZoom; i++) await this.vent(25); };
+      await stille();
       Kart.kart.setView(ll(55, 0), 19, { animate: false });
       Kart.settModus('rorEndre');
       let dra = 0;
@@ -12329,7 +12333,9 @@ ${rader.join('\n')}
         JSON.stringify(maalt));
       this.sjekk('  og flyttingen er en retting', !!r().retting.flytt[maalt.id]);
       // forlenge: utenfor røret, nær enden ved 560
+      await stille();
       Kart.kart.setView(ll(570, 0), 19, { animate: false });
+      this.sjekk('  kartet står på zoom 19 før forleng-klikket', Kart.kart.getZoom() === 19, String(Kart.kart.getZoom()));
       RorUI.kartklikk('rorEndre', ll(575, 3));
       await this.vent(600);
       const fo = r().retting.nye[1];
