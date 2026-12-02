@@ -58,4 +58,15 @@ grant select, insert, update, delete on storage.buckets, storage.objects to auth
 
 -- Bøtta finnes fra før og er OFFENTLIG (laget for hånd i Studio, eller en
 -- tidligere kjøring): migrasjonen skal gjøre den privat, ikke la den stå.
+insert into storage.buckets (id, name, public) values ('hm-grunnlag-tegninger', 'hm-grunnlag-tegninger', true);
+
+-- NAVET HAR SITT FRA FØR. Prosjektlista fra SmartDok står i public.prosjekter,
+-- og en annen app kan ha en offentlig bøtte som heter «tegninger». Migrasjonen
+-- skal ikke røre noen av dem – prøven ser etter det.
+create table public.prosjekter (
+  id uuid primary key default gen_random_uuid(),
+  nummer text not null unique,
+  navn text not null
+);
+insert into public.prosjekter (nummer, navn) values ('2026117', 'Oppdiktet prosjekt');
 insert into storage.buckets (id, name, public) values ('tegninger', 'tegninger', true);

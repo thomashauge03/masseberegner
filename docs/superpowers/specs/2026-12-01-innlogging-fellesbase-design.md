@@ -1,5 +1,15 @@
 # Innlogging og felles prosjektbase – design
 
+> **Endret 2026-12-02: i navet, ikke et eget prosjekt.** Brukeren valgte å
+> legge fellesbasen i adminbordets Supabase-prosjekt (navet), i skjemaet
+> `hm_grunnlag`, slik brøytingen bor i `broyting`. Innloggingen er da felles
+> med Hauge Maskin-appen, og det trengs ikke noe nytt prosjekt. Tabellene og
+> funksjonene står i `hm_grunnlag` (navet har sin egen `public.prosjekter`),
+> tegningene i bøtta `hm-grunnlag-tegninger`, og utlogging er `scope: 'local'`
+> så den ikke logger ut av de andre appene. Der dokumentet under sier «eget
+> Supabase-prosjekt», gjelder dette i stedet. Oppsettet står i
+> `docs/FELLESBASE.md`.
+
 ## Hvorfor
 
 I dag ligger hvert prosjekt i nettleseren på den maskinen det ble laget på

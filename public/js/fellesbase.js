@@ -17,6 +17,8 @@ const Fellesbase = {
   KONFIG_NOKKEL: 'massekalk.fellesbase.konfig',
   BRUKER_NOKKEL: 'massekalk.fellesbase.sistebruker',
   OKT_NOKKEL: 'massekalk.fellesbase.okt',      // økta til supabase-js (og -user, -code-verifier)
+  SKJEMA: 'hm_grunnlag',     // tabellene og funksjonene i navet – se supabase/migrations
+  BOTTE: 'hm-grunnlag-tegninger',   // de opplastede tegningene (PDF), privat
   TIDSGRENSE: 8000,          // ms; en hengende forbindelse skal ikke stoppe oppstarten
   /* Hvert kall til basen har en frist, så en forbindelse som henger (dårlig
      dekning) ikke holder lagringen igjen for alltid. 30 s for vanlige kall;
@@ -154,7 +156,11 @@ const Fellesbase = {
     try { await this._lastBibliotek(); }
     catch (e) { return sist ? 'uten-nett' : 'utlogget'; }
     if (!this.klient) {
+      /* I NAVET, VED SIDEN AV ADMINBORDET: tabellene og funksjonene står i
+         skjemaet hm_grunnlag, ikke i public – navet har sin egen
+         public.prosjekter (prosjektlista fra SmartDok). */
       this.klient = supabase.createClient(k.supabaseUrl, k.anonNokkel, {
+        db: { schema: this.SKJEMA },
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: this.OKT_NOKKEL },
         global: { fetch: this._fetchMedFrist() }
       });
@@ -191,7 +197,9 @@ const Fellesbase = {
     this._bruker = null;
     this._skriv(this.BRUKER_NOKKEL, null);   // ut er ut: en senere start uten nett skal ikke se ut som innlogget
     if (this.klient) {
-      try { await this.klient.auth.signOut(); }
+      /* BARE HER. Innloggingen er felles med Hauge Maskin-appen og
+         adminbordet; signOut() uten scope logger ut overalt. */
+      try { await this.klient.auth.signOut({ scope: 'local' }); }
       catch (e) { /* uten nett: økta ryddes nedenfor */ }
     }
     /* signOut lar økta ligge når den ikke når basen med et utgått token (den
@@ -243,7 +251,7 @@ const Fellesbase = {
 
   /** Finnes tegningen fra før, er det ikke en feil. */
   async lastOppTegning(id, bytes) {
-    const { error } = await this._k().storage.from('tegninger')
+    const { error } = await this._k().storage.from(this.BOTTE)
       .upload(String(id), bytes, { contentType: 'application/pdf', upsert: false });
     if (!error) return;
     if (Number(error.status) === 409 || Number(error.statusCode) === 409 || /duplicate|already exists/i.test(error.message || '')) return;
@@ -252,7 +260,7 @@ const Fellesbase = {
 
   /** @returns {Promise<Uint8Array|null>} null bare når tegningen ikke finnes. */
   async hentTegning(id) {
-    const { data, error } = await this._k().storage.from('tegninger').download(String(id));
+    const { data, error } = await this._k().storage.from(this.BOTTE).download(String(id));
     if (error) {
       if (Number(error.status) === 404 || Number(error.statusCode) === 404 || /not found/i.test(error.message || '')) return null;
       throw this._feil(error);

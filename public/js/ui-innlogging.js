@@ -357,7 +357,7 @@ const Innlogging = {
         </label>
         <p class="innloggingfeil" role="alert"></p>
         <button type="submit" class="knapp primaer">Logg inn</button>
-        <p class="notis">Passord og tilgang får du fra den som styrer adminbordet.</p>
+        <p class="notis">Samme e-post og passord som i Hauge Maskin-appen. Tilgang får du fra den som styrer adminbordet.</p>
       </form>`;
     const skjema = el.querySelector('form');
     const feil = el.querySelector('.innloggingfeil');

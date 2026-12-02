@@ -617,7 +617,8 @@ const Nettlesertest = {
         !!side() && !!side().querySelector('input[type=email]') && !!side().querySelector('input[type=password]'));
       const tekst = side() ? side().textContent : '';
       this.sjekk('  med «Logg inn i HM Grunnlag» og hvor passordet kommer fra',
-        tekst.includes('Logg inn i HM Grunnlag') && tekst.includes('Passord og tilgang får du fra den som styrer adminbordet.'));
+        tekst.includes('Logg inn i HM Grunnlag') && tekst.includes('Samme e-post og passord som i Hauge Maskin-appen.')
+        && tekst.includes('Tilgang får du fra den som styrer adminbordet.'), tekst);
       this.sjekk('  og uten registrering og «glemt passord»', !/registrer|glemt/i.test(tekst));
       this.sjekk('  og den ligger over alt annet', !!side() && Number(getComputedStyle(side()).zIndex) > 4000);
 

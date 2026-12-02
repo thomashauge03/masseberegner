@@ -83,6 +83,26 @@ const hengende = () => new Promise(() => {});
   await a.F.loggUt();
   sjekk('loggUt fjerner økta selv når signOut kaster', !('massekalk.fellesbase.okt' in a.lager));
 
+  /* I NAVET, VED SIDEN AV ADMINBORDET. Tabellene står i skjemaet hm_grunnlag
+     (navet har sin egen public.prosjekter), tegningene i en egen bøtte, og
+     innloggingen er felles med de andre appene – så utlogging her skal bare
+     logge ut her, ikke i Hauge Maskin-appen og adminbordet. */
+  let utArg = 'ikke kalt';
+  const bøtter = [];
+  sb = falskSupabase({ signOut: async (...x) => { utArg = x[0]; return { error: null }; } });
+  a = await startet({ konfigSvar: ruter(hengende), supabase: sb });
+  sjekk('klienten bruker skjemaet hm_grunnlag', sb.valg && sb.valg.db && sb.valg.db.schema === 'hm_grunnlag',
+    JSON.stringify(sb.valg && sb.valg.db));
+  await a.F.loggUt();
+  sjekk('loggUt logger bare ut her (scope local)', !!utArg && utArg.scope === 'local', JSON.stringify(utArg));
+  a.F.klient.storage = { from: navn => { bøtter.push(navn); return {
+    upload: async () => ({ error: null }), download: async () => ({ data: null, error: null }) }; } };
+  a.F._bruker = { id: '1', epost: 'a@b.test' };
+  await a.F.lastOppTegning('t1', new Uint8Array(1));
+  await a.F.hentTegning('t1');
+  sjekk('tegningene ligger i bøtta hm-grunnlag-tegninger', bøtter.length === 2 && bøtter.every(b => b === 'hm-grunnlag-tegninger'),
+    bøtter.join(','));
+
   // I1: alle kall går gjennom en fetch med tidsgrense
   sb = falskSupabase();
   // som fetch: avvises når signalet avbrytes, også når det alt er avbrutt
@@ -119,8 +139,8 @@ const hengende = () => new Promise(() => {});
   // tegningene får lengre tid, og mer jo større de er
   const frist = (...x) => (a.F._frist ? a.F._frist(...x) : 0);
   const kort = frist('https://eksempel.test/rest/v1/rpc/lagre_prosjekt', { method: 'POST', body: '{}' });
-  const lagring = frist('https://eksempel.test/storage/v1/object/tegninger/1', { method: 'POST', body: new Uint8Array(10) });
-  const stor = frist('https://eksempel.test/storage/v1/object/tegninger/1', { method: 'POST', body: new Uint8Array(20e6) });
+  const lagring = frist('https://eksempel.test/storage/v1/object/hm-grunnlag-tegninger/1', { method: 'POST', body: new Uint8Array(10) });
+  const stor = frist('https://eksempel.test/storage/v1/object/hm-grunnlag-tegninger/1', { method: 'POST', body: new Uint8Array(20e6) });
   sjekk('tegninger får lengre frist enn vanlige kall, og større får mer', lagring > kort && stor > lagring, `${kort} ${lagring} ${stor}`);
 
   // I2: tilgangen er bare ja eller nei når basen svarte med en ekte boolsk verdi

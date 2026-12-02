@@ -1,45 +1,41 @@
 # Fellesbase for HM Grunnlag – oppsett
 
-Uten oppsettet under kjører appen lokalt, akkurat som før. Med oppsettet får den innlogging og en delt base (Supabase), slik at flere ser de samme prosjektene.
+Uten oppsettet under kjører appen lokalt, akkurat som før. Med oppsettet får den innlogging og en delt base, slik at flere ser de samme prosjektene.
 
-Bruk plassholdere som `<prosjekt-ref>` i notater. Ekte adresser og nøkler skal aldri i repoet.
+Fellesbasen bor i **navet** – Supabase-prosjektet til adminbordet (`hauge-maskin-adminbord`) – i et eget skjema, `hm_grunnlag`, slik brøytingen bor i `broyting`. Det gir:
 
-## 1. Opprett Supabase-prosjektet
+- **Samme innlogging som Hauge Maskin-appen.** `auth.users` er felles for appene i navet, så de fleste har konto og passord alt. Tilgang til HM Grunnlag er en rad i `hm_grunnlag.brukere`, som adminbordet legger inn.
+- **Ingen kollisjon med navet.** Navet har sin egen `public.prosjekter` (prosjektlista fra SmartDok). HM Grunnlag står ikke i `public`, og tegningene ligger i en egen bøtte, `hm-grunnlag-tegninger`.
+- **Utlogging bare her.** Appen logger ut med `scope: 'local'`, så du blir ikke logget ut av Hauge Maskin-appen eller adminbordet.
 
-Opprett et nytt prosjekt i en Supabase-konto som adminbordet (`hauge-maskin-adminbord`) har token for. Noter prosjektreferansen (`<prosjekt-ref>`, de 20 tegnene i URL-en), prosjektets URL (`https://<prosjekt-ref>.supabase.co`) og den offentlige anon-nøkkelen (publishable key). Den hemmelige service-nøkkelen skal ikke brukes i appen – `api/konfig.js` nekter å sende ut en nøkkel som begynner med `sb_secret_` eller er en `service_role`-JWT, og appen går da i lokal modus (det står i serverloggen).
+Bruk plassholdere som `<navet-ref>` i notater. Ekte adresser og nøkler skal aldri i repoet.
 
-Slå av registrering: under Authentication → Sign In / Providers, slå av «Allow new users to sign up». Bare adminbordet skal lage innlogginger; ellers kan hvem som helst med anon-nøkkelen lage seg en konto (de får ingen tilgang uten en rad i `brukere`, men kontoene skal ikke finnes).
+## 1. Kjør migrasjonen i navet
 
-## 2. Kjør migrasjonen
+Åpne SQL-editoren i navet og kjør hele `supabase/migrations/0001_fellesbase.sql`. Den lager skjemaet `hm_grunnlag` med tabellene `brukere` og `prosjekter`, funksjonene `har_tilgang`, `lagre_prosjekt` og `slett_prosjekt`, og den private bøtta `hm-grunnlag-tegninger`. Den rører ikke noe annet i navet, og kan kjøres flere ganger.
 
-Åpne SQL-editoren i Supabase og kjør hele `supabase/migrations/0001_fellesbase.sql`. Den lager tabellene `brukere` og `prosjekter`, funksjonene `har_tilgang`, `lagre_prosjekt` og `slett_prosjekt`, og den private lagringsbøtta `tegninger` (finnes bøtta fra før, gjøres den privat).
+## 2. Slipp skjemaet fram i API-et
 
-## 3. Sett miljøvariablene på Vercel
+Under Project Settings → Data API → «Exposed schemas»: legg til `hm_grunnlag` (ved siden av `public`, `broyting` og det som står der fra før). Uten det svarer API-et at skjemaet ikke finnes, og ingen kommer inn.
 
-Legg inn disse i Vercel-prosjektet, for både Production og Preview:
+## 3. Sett opp systemet i adminbordet
 
-- `HMG_SUPABASE_URL` = `https://<prosjekt-ref>.supabase.co`
-- `HMG_SUPABASE_ANON_KEY` = anon-nøkkelen fra steg 1
+Kjør `supabase/migrations/0033_hm_grunnlag.sql` fra adminbordets repo i SQL-editoren i navet. Den legger HM Grunnlag inn i `systemer` (med navets prosjekt og konto, hentet fra adminbordets egen rad, og `db_skjema = 'hm_grunnlag'`), tilgangen i `tilgangsoppsett` (`hm_grunnlag.brukere`, nøklet på auth-id) og rollen `bruker` i `system_roller`. Den stopper med en beskjed hvis steg 1 ikke er gjort.
 
-Rull ut på nytt (redeploy). `api/konfig.js` leser variablene og gir dem til appen. Mangler en av dem, går appen i lokal modus.
+## 4. Sett miljøvariablene på Vercel
+
+Legg inn disse i Vercel-prosjektet til HM Grunnlag, for både Production og Preview:
+
+- `HMG_SUPABASE_URL` = `https://<navet-ref>.supabase.co`
+- `HMG_SUPABASE_ANON_KEY` = navets offentlige anon-nøkkel (publishable key) – den samme som Hauge Maskin-appen bruker
+
+Rull ut på nytt (redeploy). `api/konfig.js` leser variablene og gir dem til appen. Mangler en av dem, går appen i lokal modus. Den hemmelige service-nøkkelen skal aldri brukes her: `api/konfig.js` nekter å sende ut en nøkkel som begynner med `sb_secret_` eller er en `service_role`-JWT, og appen går da i lokal modus (det står i serverloggen).
 
 Nettleseren laster supabase-js 2.112.3 fra jsDelivr med SRI (integritetssjekk), så versjonen er låst.
 
-## 4. Sett opp systemet i adminbordet
+## 5. Gi tilgang
 
-I adminbordet:
-
-- Legg systemet `hm-grunnlag` inn i registeret (`systemer`), med `supabase_prosjekt_ref` = `<prosjekt-ref>`, `supabase_url` = `https://<prosjekt-ref>.supabase.co` og kontoen (`konto_id`) som har token for prosjektet. Uten prosjektreferansen og kontoen kan adminbordet ikke gi tilgang.
-- Legg til rollen `bruker` i `system_roller`, med etikett «Bruker» og som standardrolle.
-- Legg til `tilgangsoppsett` for systemet:
-  - tabell: `brukere`
-  - brukerkolonne: `bruker_id`
-  - `bruker_nokkel = 'auth_id'`
-  - rollekolonne: `rolle`
-
-## 5. Gi første person tilgang
-
-Gi tilgang fra adminbordet. Det lager innloggingen i Supabase med et passord og bekreftet e-post, og skriver raden i `brukere`. Personen får passordet av den som styrer adminbordet. Appen har ikke noe sted å bytte passord: et nytt passord settes fra adminbordet.
+Gi tilgang fra adminbordet (Brukere → HM Grunnlag). Har personen konto i navet fra før, logger den inn med samme e-post og passord som i Hauge Maskin-appen. Appen har ikke noe sted å bytte passord: det gjøres der det gjøres for de andre appene.
 
 ## 6. Logg inn
 
@@ -51,7 +47,7 @@ Sletting i appen er en myk sletting: raden blir stående med `slettet` satt. Fin
 
 ```sql
 select id, navn, versjon, slettet, slettet_av
-from prosjekter
+from hm_grunnlag.prosjekter
 where slettet is not null
 order by slettet desc;
 ```
@@ -59,9 +55,9 @@ order by slettet desc;
 Gjenopprett den – bare når navnet er ledig. Setningen under passer på det selv, og endrer ingenting (0 rader) hvis et levende prosjekt alt har navnet:
 
 ```sql
-update prosjekter p set slettet = null, slettet_av = null
+update hm_grunnlag.prosjekter p set slettet = null, slettet_av = null
 where p.id = '<prosjekt-id>'
-  and not exists (select 1 from prosjekter q where q.navn = p.navn and q.slettet is null);
+  and not exists (select 1 from hm_grunnlag.prosjekter q where q.navn = p.navn and q.slettet is null);
 ```
 
 Uten `not exists`-delen stopper den unike indeksen oppdateringen når navnet er i bruk. Husk også at et navn som er laget på nytt etter sletting, fortsetter versjonsnummeret til det slettede prosjektet. Gjenopprettingen må derfor ikke gjøres etter at noen har laget prosjektet på nytt under det navnet.

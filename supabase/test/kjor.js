@@ -70,8 +70,12 @@ async function main() {
   try {
     await klar()
     kjør(join(her, 'stub.sql'))
-    for (const fil of readdirSync(migrasjoner).filter((f) => f.endsWith('.sql')).sort()) {
-      kjør(join(migrasjoner, fil))
+    // To ganger: migrasjonen kjøres for hånd i navets SQL-editor, og skal tåle
+    // å bli kjørt igjen.
+    for (let gang = 0; gang < 2; gang++) {
+      for (const fil of readdirSync(migrasjoner).filter((f) => f.endsWith('.sql')).sort()) {
+        kjør(join(migrasjoner, fil))
+      }
     }
     for (const fil of readdirSync(her).filter((f) => f.endsWith('.test.sql')).sort()) {
       kjør(join(her, fil))
