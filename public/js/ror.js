@@ -718,7 +718,7 @@ const Ror = (() => {
 
   /** Rettingene til et anlegg som ikke er rettet. `flytt`, `nye` og `navn` – se `brukRetting`. */
   function nyRetting() {
-    return { av: [], brudd: [], koble: [], flytt: {}, nye: [], navn: {} };
+    return { av: [], brudd: [], koble: [], flytt: {}, nye: [], navn: {}, hoyde: {} };
   }
 
   /* ---------------- linjene ---------------- */
@@ -1438,6 +1438,7 @@ const Ror = (() => {
         const ny = Object.assign({}, g, p);
         delete ny.innmaalt;
         delete ny.maaltKode;
+        delete ny.maaltZ;
         ut.set(p.id, ny);
         endret++;
       }
@@ -1526,6 +1527,10 @@ const Ror = (() => {
         const k = ny(id);
         if (kode && !Object.prototype.hasOwnProperty.call(ret.navn, k)) ret.navn[k] = kode;
       }
+      for (const [id, z] of Object.entries(rr.hoyde || {})) {
+        const k = ny(id);
+        if (Number.isFinite(z) && !Object.prototype.hasOwnProperty.call(ret.hoyde, k)) ret.hoyde[k] = z;
+      }
       for (const q of rr.nye || []) {
         const nq = Object.assign({}, q, { id: ny(q.id) }, sted(q.o, q.n));
         if (Array.isArray(q.paaStrekk)) nq.paaStrekk = q.paaStrekk.map(ny);
@@ -1581,7 +1586,8 @@ const Ror = (() => {
     const rettingerBorte = (r.av || []).filter(id => !finnes.has(id)).length
       + (r.brudd || []).filter(par => !par.every(id => finnes.has(id))).length
       + (r.koble || []).filter(par => !par.every(id => finnes.has(id))).length
-      + Object.keys(r.navn || {}).filter(id => !finnes.has(id)).length;
+      + Object.keys(r.navn || {}).filter(id => !finnes.has(id)).length
+      + Object.keys(r.hoyde || {}).filter(id => !finnes.has(id)).length;
     return { punkter: (nye || []).map(p => Object.assign({}, p)), nye: antallNye, borte, endret, rettingerBorte };
   }
 
@@ -1600,6 +1606,7 @@ const Ror = (() => {
     if (r.koble) r.koble = r.koble.filter(par => par.every(id => ider.has(id)));
     if (r.flytt) for (const id of Object.keys(r.flytt)) if (!ider.has(id)) delete r.flytt[id];
     if (r.navn) for (const id of Object.keys(r.navn)) if (!ider.has(id)) delete r.navn[id];
+    if (r.hoyde) for (const id of Object.keys(r.hoyde)) if (!ider.has(id)) delete r.hoyde[id];
   }
 
   /*
@@ -1610,15 +1617,17 @@ const Ror = (() => {
    *
    * Punktene i `ror.punkter` er slik rettingene sier – alt annet i programmet
    * leser dem derfra. Et flyttet punkt har der det ble målt i `innmaalt`, et
-   * nytt har `lagtTil`. HØYDEN TIL ET MÅLT PUNKT RØRES ALDRI: bare o og n
-   * flyttes.
+   * nytt har `lagtTil`. Å flytte et punkt rører aldri høyden: bare o og n
+   * flyttes. En ny høyde er en egen retting (`retting.hoyde`, se `settHoyde`),
+   * som brukeren bare gjør med en knapp – den målte står i `maaltZ`.
    */
 
-  /** Punktet slik det ble målt – med o og n fra før det ble flyttet, og navnet det ble målt med. */
+  /** Punktet slik det ble målt – med o, n og høyden fra før det ble rettet, og navnet det ble målt med. */
   function innmalt(p) {
-    if (!p || (!p.innmaalt && p.maaltKode === undefined)) return p;
+    if (!p || (!p.innmaalt && p.maaltKode === undefined && p.maaltZ === undefined)) return p;
     const ut = Object.assign({}, p, p.innmaalt || {});
     if (p.maaltKode !== undefined) { ut.kode = p.maaltKode; delete ut.maaltKode; }
+    if (p.maaltZ !== undefined) { ut.z = p.maaltZ; delete ut.maaltZ; }
     return ut;
   }
 
@@ -1665,6 +1674,61 @@ const Ror = (() => {
       if (ny && ny !== maalt) { p.maaltKode = maalt; p.kode = ny; }
       else if (p.maaltKode !== undefined) { p.kode = p.maaltKode; delete p.maaltKode; }
     }
+    /* NY HØYDE: `retting.hoyde` er id → høyden et målt punkt skal ha. Den
+       målte står i `maaltZ`. Et punkt brukeren har lagt til, har høyden sin
+       i `retting.nye` og står ikke her. */
+    const hoyde = r.hoyde || {};
+    for (const p of ror.punkter) {
+      if (p.lagtTil) { delete p.maaltZ; continue; }
+      const maalt = p.maaltZ !== undefined ? p.maaltZ : p.z;
+      const z = Object.prototype.hasOwnProperty.call(hoyde, p.id) ? hoyde[p.id] : null;
+      if (Number.isFinite(z) && Math.abs(z - maalt) >= 0.0005) { p.maaltZ = maalt; p.z = z; }
+      else if (p.maaltZ !== undefined) { p.z = p.maaltZ; delete p.maaltZ; }
+    }
+  }
+
+  /**
+   * Gir punktet `id` høyden `z` (moh, topp rør) – som en retting. Til et rør
+   * som ligger lavere eller høyere enn det ble målt, eller en høyde som ble
+   * målt feil. Et målt punkt får `retting.hoyde`, og målingen står (`maaltZ`,
+   * `innmalt`); tilbake til det målte (innen en halv millimeter) er ingen
+   * retting. Et punkt brukeren har lagt til, får høyden rett i `retting.nye`.
+   * Høyden rundes til millimeter. Kall `brukRetting` etterpå.
+   *
+   * @returns {boolean} om punktet fantes og høyden var et tall
+   */
+  function settHoyde(ror, id, z) {
+    const p = ror && (ror.punkter || []).find(q => q.id === id);
+    if (!p || !Number.isFinite(z)) return false;
+    const r = ror.retting || (ror.retting = nyRetting());
+    z = +z.toFixed(3);
+    if (p.lagtTil) {
+      const q = (r.nye || []).find(x => x.id === id);
+      if (q) q.z = z;
+      return !!q;
+    }
+    if (!r.hoyde || typeof r.hoyde !== 'object') r.hoyde = {};
+    if (Math.abs(z - innmalt(p).z) < 0.0005) delete r.hoyde[id];
+    else r.hoyde[id] = z;
+    return true;
+  }
+
+  /**
+   * Hever (dz > 0) eller senker (dz < 0) punktene `ider` med `dz` meter fra
+   * høyden de har nå – en hel bit av et rør på én gang. Hvert punkt får en
+   * retting som med `settHoyde`. Kall `brukRetting` etterpå.
+   *
+   * @returns {number} hvor mange punkt som fikk ny høyde
+   */
+  function hevSenk(ror, ider, dz) {
+    if (!ror || !Number.isFinite(dz) || Math.abs(dz) < 0.0005) return 0;
+    const punktAv = new Map((ror.punkter || []).map(p => [p.id, p]));
+    let n = 0;
+    for (const id of new Set(ider || [])) {
+      const p = punktAv.get(id);
+      if (p && settHoyde(ror, id, p.z + dz)) n++;
+    }
+    return n;
   }
 
   /**
@@ -2151,7 +2215,7 @@ const Ror = (() => {
     kanonisk, forslagSammen, slaaSammenKoder, skillKode, ikkeSamme,
     lagTilXY, tilLatLon, erUtm, sjekkKoordinater, gjettSone, slaSammen, slaSammenAnlegg, byttPunkter, rensRetting, slaSammenFiler, dimensjon, hoppetOver, kildetekst, navnFraFil,
     korridor, profil, objekterLangs, objekterPaaLinjer, sammendrag, merknader, spenn,
-    nyRor, nyRetting, brukRetting, innmalt, giNavn, leggInnPunkt, flyttTil, rettUt, nyPunktId, StandardRormal, FARGER,
+    nyRor, nyRetting, brukRetting, innmalt, giNavn, leggInnPunkt, flyttTil, settHoyde, hevSenk, rettUt, nyPunktId, StandardRormal, FARGER,
     PUNKTTYPER, punkttype, punkttypeAv
   };
 })();

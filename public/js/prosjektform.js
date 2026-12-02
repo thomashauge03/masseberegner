@@ -252,6 +252,11 @@ function _rettRorfelt(a, R) {
       if (p.maaltKode != null && typeof p.maaltKode !== 'object' && String(p.maaltKode).trim()) p.maaltKode = String(p.maaltKode);
       else delete p.maaltKode;
     }
+    // høyden punktet ble målt med, når brukeren har satt en ny – se Ror.settHoyde
+    if (p.maaltZ !== undefined) {
+      const mz = tall(p.maaltZ);
+      if (mz !== null) p.maaltZ = mz; else delete p.maaltZ;
+    }
     punkter.push(p);
   }
   a.ror.punkter = punkter;
@@ -278,6 +283,13 @@ function _rettRorfelt(a, R) {
     if (k != null && typeof k !== 'object' && String(k).trim()) navn[String(pid)] = String(k).trim();
   }
   ret.navn = navn;
+  // nye høyder: id → moh – bare tall
+  const hoyde = {};
+  for (const [pid, z] of Object.entries(erObjekt(ret.hoyde) ? ret.hoyde : {})) {
+    const t = typeof z === 'object' ? null : tall(z);
+    if (t !== null) hoyde[String(pid)] = t;
+  }
+  ret.hoyde = hoyde;
   ret.nye =ret.nye.filter(erObjekt).map(q => {
     const o = tall(q.o), n = tall(q.n), z = tall(q.z), nr = tall(q.nr);
     if (!id(q.id) || o === null || n === null || z === null) return null;

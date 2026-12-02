@@ -661,8 +661,12 @@ const RorUI = {
 
   /**
    * Et klikk på et punkt i «Endre rør»: hva punktet er, og det som kan gjøres
-   * med det. Et nytt punkt kan få en annen høyde eller tas bort; et flyttet
-   * målt punkt kan flyttes tilbake. Målte høyder kan ikke endres her.
+   * med det. Hvert punkt kan få en annen høyde, og hele biten det står på kan
+   * heves eller senkes (Ror.settHoyde, Ror.hevSenk). Et nytt punkt kan tas
+   * bort; et målt kan slettes, og et flyttet målt punkt kan flyttes tilbake.
+   *
+   * EN MÅLT HØYDE ENDRES BARE HER, MED EN KNAPP. Det er en retting: målingen
+   * står, vises i dialogen og kan settes tilbake.
    */
   punktDialog(id) {
     const app = this.app, r = app.P.ror;
@@ -675,34 +679,58 @@ const RorUI = {
     const fra = Ror.innmalt(p);
     const flyttet = !p.lagtTil && !!p.innmaalt;
     const slettet = !p.lagtTil && r.retting.av.includes(id);
+    const nyHoyde = !p.lagtTil && p.maaltZ !== undefined;
+    // biten punktet står på: det som står mellom bruddene, slik «Bryt» klippet den
+    const bit = slettet ? null : Ror.byggLinjer(r, app.P.mal, q => ({ x: q.o, y: q.n })).linjer
+      .find(l => l.punkter.some(q => q.id === id));
     document.getElementById('dialogtittel').textContent = p.lagtTil ? 'Nytt punkt' : `Punkt ${p.nr}`;
     innhold.innerHTML = `
       <p class="notis" style="font-size:13px">${escapeHtml(p.kode)}${p.maaltKode !== undefined ? ` (målt som «${escapeHtml(p.maaltKode)}»)` : ''}${p.lagtTil ? ' · lagt til her, ikke målt' : ' · målt'}
         ${flyttet ? ` · flyttet ${t(Math.hypot(fra.o - p.o, fra.n - p.n), 2)} m fra der det ble målt` : ''}
         ${slettet ? ' · slettet – det er ikke med i røret' : ''}</p>
-      ${p.lagtTil
-        ? `<div class="rorinnstilling"><label for="rorPunktZ">Høyde (topp rør)</label>
-            <input id="rorPunktZ" class="minitall" type="number" step="0.01" value="${+p.z.toFixed(3)}"> moh</div>`
-        : `<p class="notis">Høyde ${t(p.z, 3)} moh – målte høyder endres ikke.</p>`}
+      <div class="rorinnstilling"><label for="rorPunktZ">Høyde (topp rør)</label>
+        <input id="rorPunktZ" class="minitall" type="number" step="0.01" value="${+p.z.toFixed(3)}"> moh</div>
+      ${nyHoyde ? `<p class="notis">Målt ${t(fra.z, 3)} moh – ${p.z < fra.z ? 'senket' : 'hevet'} ${t(Math.abs(p.z - fra.z), 3)} m.</p>` : ''}
+      ${bit ? `<div class="rorinnstilling"><label for="rorBitDz">Hev/senk hele biten</label>
+          <input id="rorBitDz" class="minitall" type="number" step="0.01" placeholder="−0,20"> m
+          <button class="knapp" id="rorBitOk">Flytt biten</button></div>
+        <p class="notis">Minus senker. Biten er ${escapeHtml(bit.kode)}, ${bit.punkter.length} punkt, ${t(bit.lengde, 1)} m –
+          det som står mellom bruddene. Ligger bare en del feil, klipp den først med ✂ Bryt.</p>` : ''}
       <div class="knapperad" style="justify-content:flex-end">
         ${p.lagtTil ? '<button class="knapp" id="rorPunktBort">Ta bort punktet</button>' : ''}
         ${!p.lagtTil && !slettet ? '<button class="knapp" id="rorPunktSlett">Slett punktet</button>' : ''}
         ${slettet ? '<button class="knapp" id="rorPunktIgjen">Ta punktet tilbake</button>' : ''}
         ${flyttet ? '<button class="knapp" id="rorPunktTilbake">Flytt tilbake dit det ble målt</button>' : ''}
-        <button class="knapp primaer" id="rorPunktOk">${p.lagtTil ? 'Lagre' : 'Lukk'}</button>
+        ${nyHoyde ? '<button class="knapp" id="rorPunktMaaltZ">Tilbake til målt høyde</button>' : ''}
+        <button class="knapp primaer" id="rorPunktOk">Lagre</button>
       </div>`;
     const gammelLukk = lukkeknapp.onclick;
     const lukk = () => { boks.classList.add('skjult'); lukkeknapp.onclick = gammelLukk; };
     lukkeknapp.onclick = lukk;
     const etter = tekst => { lukk(); Ror.brukRetting(r); app.status(tekst); app.tegnAlt(); app.planlegg(30); };
-    const q = p.lagtTil ? r.retting.nye.find(x => x.id === id) : null;
+    const tallFra = felt => (felt ? parseFloat(String(felt.value).replace(/\s/g, '').replace('−', '-').replace(',', '.')) : NaN);
     innhold.querySelector('#rorPunktOk').onclick = () => {
-      const felt = innhold.querySelector('#rorPunktZ');
-      const z = felt ? parseFloat(String(felt.value).replace(',', '.')) : NaN;
-      if (!q || !Number.isFinite(z) || Math.abs(z - q.z) < 0.0005) { lukk(); return; }
-      app.merk('endret høyde på nytt punkt');
-      q.z = +z.toFixed(3);
-      etter(`Det nye punktet på ${p.kode} har nå høyden ${t(q.z, 3)}`);
+      const z = tallFra(innhold.querySelector('#rorPunktZ'));
+      if (!Number.isFinite(z) || Math.abs(z - p.z) < 0.0005) { lukk(); return; }
+      app.merk(p.lagtTil ? 'endret høyde på nytt punkt' : 'endret høyde på målt punkt');
+      Ror.settHoyde(r, id, z);
+      etter(p.lagtTil ? `Det nye punktet på ${p.kode} har nå høyden ${t(z, 3)}`
+        : `${p.kode}, punkt ${p.nr}: høyden er nå ${t(z, 3)} – målt ${t(fra.z, 3)}. Angre med Ctrl+Z`);
+    };
+    const bitOk = innhold.querySelector('#rorBitOk');
+    if (bitOk) bitOk.onclick = () => {
+      const felt = innhold.querySelector('#rorBitDz');
+      const dz = tallFra(felt);
+      if (!Number.isFinite(dz) || Math.abs(dz) < 0.0005) { felt.focus(); app.status('Skriv hvor mange meter – minus senker'); return; }
+      app.merk(dz < 0 ? 'senket en bit av røret' : 'hevet en bit av røret');
+      const n = Ror.hevSenk(r, bit.punkter.map(q => q.id), dz);
+      etter(`${bit.kode}: ${n} punkt ${dz < 0 ? 'senket' : 'hevet'} ${t(Math.abs(dz), 3)} m. Angre med Ctrl+Z`);
+    };
+    const maaltZ = innhold.querySelector('#rorPunktMaaltZ');
+    if (maaltZ) maaltZ.onclick = () => {
+      app.merk('satte målt høyde tilbake');
+      Ror.settHoyde(r, id, fra.z);
+      etter(`${p.kode}, punkt ${p.nr} har høyden det ble målt med igjen`);
     };
     const bort = innhold.querySelector('#rorPunktBort');
     if (bort) bort.onclick = () => {

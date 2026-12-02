@@ -12532,13 +12532,54 @@ ${rader.join('\n')}
         this.sjekk('  og høyden lagres', r().retting.nye[1].z === 14.5 && r().punkter.find(p => p.id === fo.id).z === 14.5);
       }
       RorUI.punktDialog(maalt.id);
-      this.sjekk('et målt punkt har ikke høydefelt', !document.getElementById('rorPunktZ'));
       document.getElementById('rorPunktTilbake').click();
       this.sjekk('«Flytt tilbake» setter det der det ble målt', Math.abs(maalt.n - o.y) < 0.01 && !maalt.innmaalt
         && !r().retting.flytt[maalt.id]);
       await App.angre();
       const etter = r().punkter.find(p => p.id === maalt.id);
       this.sjekk('angre flytter det ut igjen', Math.abs(etter.n - o.y - 2) < 0.01, String(etter.n - o.y));
+
+      /* NY HØYDE PÅ ET MÅLT PUNKT – med knapp, som en retting. Målingen står,
+         og kan settes tilbake. */
+      const mid = maalt.id;
+      const pz = () => r().punkter.find(q => q.id === mid);
+      const dialogLukket = () => document.getElementById('dialog').classList.contains('skjult');
+      RorUI.punktDialog(mid);
+      const zfelt = document.getElementById('rorPunktZ');
+      this.sjekk('et målt punkt kan få en annen høyde', !!zfelt);
+      if (zfelt) {
+        zfelt.value = String(+(z - 0.4).toFixed(3));
+        document.getElementById('rorPunktOk').click();
+        this.sjekk('  høyden er en retting, og målingen står', Math.abs(pz().z - (z - 0.4)) < 0.0005 && pz().maaltZ === z
+          && r().retting.hoyde[mid] === pz().z, JSON.stringify(pz()));
+        this.sjekk('  og dialogen er lukket', dialogLukket());
+      }
+      // hele biten punktet står på: senk 0,2 m
+      RorUI.punktDialog(mid);
+      const dz = document.getElementById('rorBitDz');
+      this.sjekk('hele biten kan heves eller senkes', !!dz);
+      if (dz) {
+        const bit = Ror.byggLinjer(r(), App.P.mal, p => ({ x: p.o, y: p.n })).linjer.find(l => l.punkter.some(p => p.id === mid));
+        const foerZ = new Map(bit.punkter.map(p => [p.id, p.z]));
+        dz.value = '-0.2';
+        document.getElementById('rorBitOk').click();
+        const avvik = [...foerZ].filter(([id, z0]) => Math.abs(r().punkter.find(q => q.id === id).z - (z0 - 0.2)) >= 0.0005);
+        this.sjekk('  og hele biten er senket 0,2 m', foerZ.size > 2 && avvik.length === 0, `${avvik.length} av ${foerZ.size} står feil`);
+        // punktet satt inn mellom 50 og 60 står på samme bit – det senkes der det står, i rettingen
+        const lagt = r().retting.nye.filter(q => foerZ.has(q.id));
+        this.sjekk('  et lagt-til punkt på biten også, i rettingen', lagt.length > 0
+          && lagt.every(q => Math.abs(q.z - (foerZ.get(q.id) - 0.2)) < 0.0005), lagt.map(q => q.id + ':' + q.z).join(', ') || 'ingen på biten');
+        this.sjekk('  og dialogen er lukket', dialogLukket());
+      }
+      RorUI.punktDialog(mid);
+      const maaltKnapp = document.getElementById('rorPunktMaaltZ');
+      this.sjekk('et punkt med ny høyde har «Tilbake til målt høyde»', !!maaltKnapp);
+      if (maaltKnapp) {
+        maaltKnapp.click();
+        this.sjekk('  den tar rettingen bort', !(mid in r().retting.hoyde) && pz().z === z && pz().maaltZ === undefined, JSON.stringify(pz()));
+        await App.angre();
+        this.sjekk('  og angre gir den nye høyden igjen', Math.abs(pz().z - (z - 0.6)) < 0.0005, String(pz().z));
+      }
       Kart.settModus('rediger');
     } finally {
       await this._rorTilbake(foer);

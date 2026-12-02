@@ -644,7 +644,7 @@ console.log('\n14. Røranlegget i prosjektfila');
     && hr.punkter[1].kode === 'UTEN KODE', hr && JSON.stringify(hr.punkter[1]));
   paastand('tall som tekst blir tall', !!hr && hr.punkter[1].n === 6488855.3);
   paastand('rettingene blir id-er og par av id-er', !!hr && JSON.stringify(hr.retting)
-    === JSON.stringify({ av: ['a', '7'], brudd: [['a', 'b']], koble: [['x', 'y']], flytt: {}, nye: [], navn: {} }), hr && JSON.stringify(hr.retting));
+    === JSON.stringify({ av: ['a', '7'], brudd: [['a', 'b']], koble: [['x', 'y']], flytt: {}, nye: [], navn: {}, hoyde: {} }), hr && JSON.stringify(hr.retting));
   let bKast = null;
   try { if (hr) Ror.byggLinjer(hr, H.anlegg[0].mal, iFila); } catch (e) { bKast = e.message; }
   paastand('og linjene kan bygges', !bKast, bKast);
