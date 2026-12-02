@@ -911,13 +911,35 @@ const TegningUI = {
     } catch (e) { return []; }
     if (!kandidater.length) return [];
     const brukt = new Set(Array.from(valg.behold || [], String));
-    try {
-      const liste = await Lager.liste();
-      if (!Lager._dbSvarte) return [];
+    const merk = d => { for (const t of (d && d.tegninger) || []) if (t && t.id != null) brukt.add(String(t.id)); };
+    /** Alle prosjektene i lista; `false` når ett av dem ikke kom (da slettes ingenting). */
+    const samle = async (liste, hent) => {
       for (const p of liste) {
-        const d = await Lager.hent(p.navn);
-        if (!d) return [];                       // sto i lista, men kom ikke
-        for (const t of d.tegninger || []) if (t && t.id != null) brukt.add(String(t.id));
+        const d = await hent(p.navn);
+        if (!d) return false;                    // sto i lista, men kom ikke
+        merk(d);
+      }
+      return true;
+    };
+    try {
+      /* FELLESBASEN PÅ: de lokale prosjektene er sikkerhetskopien og blir
+         liggende – tegningene deres også. Da teller det lokale lageret og
+         ALLE radene i den lokale kopien av fellesbasen (alle brukere, sendt
+         eller ikke). Fellesbasens egen liste hentes IKKE: det ville dratt hvert
+         felles prosjekt og hver tegning ned på nettbrettet ved hver oppstart.
+         Det er trygt – det som ikke er sendt, ligger alltid i kopien;
+         tegningene lastes opp før prosjektet sendes; og en tegning som mangler,
+         hentes igjen når prosjektet åpnes. Kan en av de to listene ikke
+         leses, slettes ingenting. */
+      if (Lager.felles) {
+        const lokale = await Lager._liste();
+        if (!Lager._dbSvarte) return [];
+        if (!await samle(lokale, n => Lager._hent(n))) return [];
+        for (const r of await Fellesbuffer.alle()) merk(r && r.data);
+      } else {
+        const liste = await Lager.liste();
+        if (!Lager._dbSvarte) return [];
+        if (!await samle(liste, n => Lager.hent(n))) return [];
       }
     } catch (e) { return []; }
     /* Det som står oppe NÅ – leses på nytt rett før hver sletting: en fil kan
