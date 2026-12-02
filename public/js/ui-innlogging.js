@@ -178,6 +178,8 @@ const Innlogging = {
     this._lagBrukerknapp();
     this._lytt();
     this.oppdaterMerke();
+    // startsiden får de siste prosjektene i skyen (se App.visSkyliste)
+    if (this.app && this.app.visAnleggsvalg) this.app.visAnleggsvalg();
   },
 
   _lytt() {
@@ -586,12 +588,14 @@ const Innlogging = {
     if (!Lager.felles) {
       if (k) k.classList.remove('ikke-sendt');
       if (meny) meny.classList.remove('harikkesendt');
+      this._skyknapp(null);
       return 0;
     }
     let n = 0;
     try { n = await Lager.felles.ikkeSendt(); } catch (e) { n = 0; }
-    if (!Lager.felles) return 0;          // logget ut mens vi talte
+    if (!Lager.felles) { this._skyknapp(null); return 0; }   // logget ut mens vi talte
     this.antallIkkeSendt = n;
+    this._skyknapp(n);
     if (meny) meny.classList.toggle('harikkesendt', n > 0);
     if (k) {
       k.classList.toggle('ikke-sendt', n > 0);
@@ -611,6 +615,32 @@ const Innlogging = {
     return n;
   },
 
+  /**
+   * ☁ SKYEN i toppen: står bare når du er innlogget (`n` er et tall), og sier
+   * om alt er sendt – ✓, «2 ikke sendt» eller «Uten nett». Et trykk åpner
+   * prosjektene i skyen. `null` tar den bort.
+   */
+  _skyknapp(n) {
+    const s = document.getElementById('knappSky');
+    if (!s) return;
+    if (n === null || n === undefined) { s.classList.add('skjult'); return; }
+    if (!s._koblet) {
+      s._koblet = true;
+      s.onclick = () => { if (this.app && this.app.apneDialog) this.app.apneDialog(); };
+    }
+    const tilstand = this.utenNett ? 'uten-nett' : n > 0 ? 'ikke-sendt' : 'sendt';
+    const tekst = tilstand === 'uten-nett' ? 'Uten nett' : tilstand === 'ikke-sendt' ? `${n} ikke sendt` : 'Skyen ✓';
+    s.querySelector('.skytekst').textContent = tekst;
+    s.dataset.sky = tilstand;
+    s.title = tilstand === 'uten-nett'
+      ? 'Uten nett – det som lagres, ligger på maskinen og sendes når nettet er tilbake. Trykk for prosjektene.'
+      : tilstand === 'ikke-sendt'
+      ? `${n === 1 ? '1 prosjekt er' : n + ' prosjekter er'} lagret på maskinen, men ikke sendt til skyen ennå. Trykk for prosjektene.`
+      : 'Alt er lagret i skyen. Trykk for prosjektene i skyen.';
+    s.setAttribute('aria-label', 'Prosjektene i skyen – ' + tekst.replace(' ✓', ', alt er sendt'));
+    s.classList.remove('skjult');
+  },
+
   _lagBrukerknapp() {
     let b = document.getElementById('knappBruker');
     if (!b) {
@@ -625,6 +655,8 @@ const Innlogging = {
       const meny = document.getElementById('knappMeny');
       if (meny && meny.parentNode) meny.insertAdjacentElement('beforebegin', b);
       else document.body.appendChild(b);
+      // på telefonen i ☰-menyen i stedet (se StegUI.plasserBruker)
+      if (typeof StegUI !== 'undefined' && StegUI.plasserBruker) StegUI.plasserBruker();
       b.onclick = () => {
         const p = document.getElementById('brukerpanel');
         if (p && !p.classList.contains('skjult')) this._lukkPanel(); else this._apnePanel();

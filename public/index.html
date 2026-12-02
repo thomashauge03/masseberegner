@@ -582,6 +582,9 @@
        i Rapport-steget. -->
   <div class="knapperad">
     <button id="knappLagre" class="knapp primaer">Lagre</button>
+    <!-- ☁ SKYEN, bare når du er innlogget: sier om alt er sendt, og åpner
+         prosjektene i skyen (samme liste som Åpne). Fylles av Innlogging. -->
+    <button id="knappSky" class="knapp skyknapp skjult" title="Prosjektene i skyen"><span class="skyikon" aria-hidden="true">☁</span><span class="skytekst">Skyen</span></button>
     <button id="knappMeny" class="knapp menyknapp" aria-expanded="false" aria-controls="toppmeny"
             title="Nytt prosjekt, åpne, rapport og PDF">☰</button>
     <div id="toppmeny" class="menypanel toppmeny skjult">
@@ -717,6 +720,10 @@
           <button class="knapp primaer" data-velg="punkt" title="Bare punkt å stikke ut – klikk i kartet, få nord, øst og høyde, og last dem ned til iCON eller som KOF">📍 Sett ut punkt</button>
         </div>
         <div class="velgnotis">Du kan legge til flere av hvert slag etterpå.</div>
+        <!-- I SKYEN: de fem siste prosjektene, så man går rett inn i en
+             kollegas prosjekt i stedet for å starte et nytt. Bare innlogget;
+             fylles av App.visSkyliste(). -->
+        <div id="skyliste" class="skyliste skjult" aria-label="Siste prosjekter i skyen"></div>
       </div>
       <!-- DET SOM ALLTID TRENGS, uansett steg: redigere, måle, sette punkt,
            angre. En kort rad nede til venstre på kartet, på samme sted hver

@@ -435,7 +435,27 @@ const StegUI = {
       if (s === 'mobil') meny.insertBefore(lagre, meny.firstChild);
       else rad.insertBefore(lagre, rad.firstChild);
     }
+    this.plasserBruker();
     window.dispatchEvent(new Event('resize'));
+  },
+
+  /* 👤 PÅ TELEFONEN. Innlogget står ☁ og 👤 i toppen ved siden av ☰ – på
+     390 px er det én knapp for mye, og toppen brøt over to rader. Der
+     ligger 👤 i ☰ rett under Lagre, med e-posten; på en større skjerm foran
+     ☰ igjen. Kalles også når knappen lages (Innlogging._lagBrukerknapp). */
+  plasserBruker() {
+    if (typeof document === 'undefined') return;
+    const b = document.getElementById('knappBruker');
+    const meny = document.getElementById('toppmeny');
+    const menyknapp = document.getElementById('knappMeny');
+    if (!b || !meny || !menyknapp) return;
+    if (this.skjerm() === 'mobil') {
+      const lagre = document.getElementById('knappLagre');
+      if (lagre && lagre.parentNode === meny) lagre.insertAdjacentElement('afterend', b);
+      else meny.insertBefore(b, meny.firstChild);
+    } else {
+      menyknapp.insertAdjacentElement('beforebegin', b);
+    }
   },
 
   /** Nettbrett og telefon: én flate om gangen – kart, profil, tverrprofil eller tall. */

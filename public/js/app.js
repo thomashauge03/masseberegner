@@ -1608,11 +1608,43 @@ const App = {
     const punkt = typeof Kart !== 'undefined' && (Kart.modus === 'settPunkt' || Kart.stikkpunkter().length > 0);
     const spor = !!(this.P && this.P.ubestemt) && !punkt;
     boks.classList.toggle('skjult', !spor);
+    this.visSkyliste(spor);
     if (!spor || boks._koblet) return;
     boks._koblet = true;
     for (const k of boks.querySelectorAll('[data-velg]')) {
       k.onclick = () => this.velgAnleggstype(k.dataset.velg);
     }
+  },
+
+  /**
+   * I SKYEN, PÅ STARTSIDEN: de fem sist lagrede prosjektene i skyen under
+   * «Hva skal du regne på?», med hvem som lagret og når. Ofte skal man
+   * videre i en kollegas prosjekt, ikke starte et nytt – da står det her.
+   * Bare når du er innlogget; lista hentes når startsiden vises.
+   */
+  async visSkyliste(vis) {
+    const el = document.getElementById('skyliste');
+    if (!el) return;
+    const tur = this._skyTur = (this._skyTur || 0) + 1;
+    if (!vis || !Lager.felles) { el.classList.add('skjult'); el.innerHTML = ''; return; }
+    let liste;
+    try { liste = await Lager.liste(); }
+    catch (e) { liste = null; }
+    // startsiden kan ha gått bort, eller en nyere henting kan ha startet, mens vi ventet
+    if (tur !== this._skyTur || !Lager.felles || !this.P || !this.P.ubestemt) return;
+    if (!liste || !liste.length) { el.classList.add('skjult'); el.innerHTML = ''; return; }
+    const siste = liste.slice().sort((a, b) => String(b.endret).localeCompare(String(a.endret))).slice(0, 5);
+    const tid = p => { const d = new Date(p.endret); return isNaN(d) ? '' : d.toLocaleString('nb-NO', { dateStyle: 'short', timeStyle: 'short' }); };
+    // «Alle …» står i tittelraden: lista kan måtte rulle når kartet er lavt, og den skal synes uansett
+    el.innerHTML = `<div class="skytittelrad"><span class="skytittel">☁ Fortsett i et prosjekt i skyen</span>
+        <button class="knapp skyalle" data-sky-alle>Alle prosjekter i skyen${liste.length > 5 ? ` (${liste.length})` : ''}…</button></div>
+      ${siste.map(p => `<button class="skyrad" data-sky="${escapeAttr(p.navn)}">
+          <span class="skynavn">${escapeHtml(p.navn)}</span>
+          <small>${escapeHtml(tid(p))}${p.endretAv ? ' · ' + escapeHtml(p.endretAv) : ''}${p.ikkeSendt ? ' · ikke sendt' : ''}</small>
+        </button>`).join('')}`;
+    for (const k of el.querySelectorAll('[data-sky]')) k.onclick = () => this.apne(k.dataset.sky);
+    el.querySelector('[data-sky-alle]').onclick = () => this.apneDialog();
+    el.classList.remove('skjult');
   },
 
   /** Førstevalget: gjør det ene anlegget prosjektet har til det man ba om. */
@@ -8209,6 +8241,7 @@ const App = {
     const meny = document.getElementById('knappMeny');
     if (meny) meny.classList.toggle('harulagret', ulagret);
     if (Lager.felles) Innlogging.merkeSnart();   // «ikke sendt» står ved siden av (telles når det er stille)
+    else { const s = document.getElementById('knappSky'); if (s) s.classList.add('skjult'); }   // ☁ bare innlogget
   },
 
   async apneDialog() {
@@ -8231,7 +8264,7 @@ const App = {
       return p.endretAv ? `${tid} · ${escapeHtml(p.endretAv)}` : tid;
     };
     const innhold = document.getElementById('dialoginnhold');
-    document.getElementById('dialogtittel').textContent = 'Prosjekter';
+    document.getElementById('dialogtittel').textContent = felles ? 'Prosjekter i skyen' : 'Prosjekter';
     innhold.innerHTML = `
       <div class="dialogverktoy">
         <button class="knapp" id="dlgImport">Importer fil…</button>

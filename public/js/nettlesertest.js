@@ -193,7 +193,7 @@ const Nettlesertest = {
           i bakgrunnen og ville rotet i prosjektet under dem som kom etter. */
     /* `bare` er for den som jobber med én ting: `Nettlesertest.kjor(['rorKart'])`
        kjører de prøvene med samme oppsett og opprydding som hele runden. */
-    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'fellesLokalModus', 'fellesInnlogging', 'fellesKonflikt', 'fellesOpplasting', 'fellesUtenNett', 'fellesLagringUnderveis', 'fellesBrukerbytte', 'fellesbufferTelling', 'tegneLinje', 'profilverktoy', 'hoyder',
+    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'fellesLokalModus', 'fellesInnlogging', 'fellesKonflikt', 'fellesOpplasting', 'fellesUtenNett', 'fellesLagringUnderveis', 'fellesBrukerbytte', 'skyen', 'fellesbufferTelling', 'tegneLinje', 'profilverktoy', 'hoyder',
       'veiklasser', 'tverrprofil', 'grenser', 'eksport', 'linjeredigering',
       'autolagring', 'overskriving', 'tverrsnittAvlesning', 'pdfrapport',
       'pdfavlesning', 'pdfLerret', 'rapport', 'paneler', 'flereAnlegg', 'tverrsnittEnsidig',
@@ -480,6 +480,38 @@ const Nettlesertest = {
     return b;
   },
 
+  /**
+   * SOM EN TELEFON PÅ 390 PX. `StegUI.tvingSkjerm('mobil')` alene gir
+   * telefonbildet i et vindu som fortsatt er 1440 px bredt – da bryter
+   * toppen aldri, og en prøve av «én rad» sier ingenting. Her blir siden
+   * også 390 px smal, og pekeren en finger. `tilbake()` legger alt som det var.
+   */
+  async somTelefon() {
+    const html = document.documentElement;
+    const peker = html.getAttribute('data-peker');
+    const bredde = document.body.style.width;
+    document.body.style.width = '390px';
+    html.setAttribute('data-peker', 'grov');
+    StegUI.tvingSkjerm('mobil');
+    await this.vent(80);
+    const synlig = e => !!e && (e.checkVisibility ? e.checkVisibility() : e.offsetParent !== null);
+    // toppen: logoen, prosjektnavnet, ☁ og ☰ skal stå på samme rad
+    const topper = () => ['.topp .merke', '#prosjektnavn', '#knappSky', '#knappMeny']
+      .map(s => document.querySelector(s)).filter(synlig)
+      .map(e => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); });
+    return {
+      enRad: () => { const t = topper(); return t.length >= 3 && Math.max(...t) - Math.min(...t) <= 12; },
+      beskriv: () => 'midtlinjer ' + topper().join(', '),
+      bred: () => document.body.scrollWidth <= 391,
+      tilbake: async () => {
+        StegUI.tvingSkjerm(null);
+        document.body.style.width = bredde;
+        html.setAttribute('data-peker', peker || 'fin');
+        await this.vent(60);
+      }
+    };
+  },
+
   /** Venter til `f()` er sann, høyst `ms`. */
   async ventTil(f, ms = 4000) {
     const t0 = Date.now();
@@ -603,6 +635,103 @@ const Nettlesertest = {
     }
   },
 
+  /**
+   * ☁ SKYEN: en knapp framme i toppen når du er innlogget, som sier om alt er
+   * sendt, og åpner prosjektene i skyen. På startsiden («Hva skal du regne
+   * på?») står de fem siste, så man går rett inn i en kollegas prosjekt.
+   */
+  async skyen() {
+    const synlig = e => !!e && (e.checkVisibility ? e.checkVisibility() : e.offsetParent !== null);
+    const id = x => document.getElementById(x);
+    const sky = () => id('knappSky');
+    await this.medFellesbase(async ({ base, kari, OLA, prefiks }) => {
+      localStorage.setItem('massekalk.fellesbase.opplastet', '1');
+      this.sjekk('lokalt: ingen ☁-knapp', !synlig(sky()));
+
+      // Kari har lagret seks prosjekter, ett om gangen
+      for (let i = 1; i <= 6; i++) {
+        const n = prefiks + 'sky' + i;
+        const d = Object.assign(App.nyttProsjekt(), { navn: n });
+        await kari.lagre(n, d, null, 'n' + i);
+      }
+      App.P = App.nyttProsjekt();          // et nytt, ubestemt prosjekt: startsiden står
+      base.innlogget = { id: OLA.id, epost: OLA.epost };
+      await Innlogging.start(App, base);
+      await this.ventTil(() => synlig(sky()) && /✓/.test(sky().textContent));
+
+      this.sjekk('innlogget: ☁-knappen står framme i toppen',
+        synlig(sky()) && !id('toppmeny').contains(sky()) && sky().parentNode === id('knappMeny').parentNode);
+      this.sjekk('  og sier at alt er i skyen', /Skyen/.test(sky().textContent) && /✓/.test(sky().textContent), sky().textContent);
+
+      // startsiden: de fem siste i skyen, nyeste først
+      const rader = () => [...document.querySelectorAll('#skyliste [data-sky]')];
+      await this.ventTil(() => rader().length === 5);
+      const navn = rader().map(r => r.dataset.sky);
+      this.sjekk('startsiden viser de fem siste i skyen', rader().length === 5 && synlig(id('skyliste')), navn.join(', '));
+      this.sjekk('  nyeste først', navn[0] === prefiks + 'sky6' && navn[4] === prefiks + 'sky2', navn.join(', '));
+      this.sjekk('  med hvem som lagret', /kari@hm\.no/.test(rader()[0].textContent), rader()[0].textContent);
+      const alle = id('skyliste').querySelector('[data-sky-alle]');
+      this.sjekk('  og «Alle prosjekter i skyen»', !!alle && synlig(alle));
+
+      // ☁ åpner lista, med tittel som sier hvor de ligger
+      sky().click();
+      await this.ventTil(() => !id('dialog').classList.contains('skjult'));
+      this.sjekk('☁ åpner «Prosjekter i skyen»', id('dialogtittel').textContent === 'Prosjekter i skyen'
+        && this.dialogTekst().includes(prefiks + 'sky1'), id('dialogtittel').textContent);
+      id('dialog').classList.add('skjult');
+
+      // ikke sendt: lagret på maskinen uten nett
+      base.nede = true;
+      await Lager.felles.lagre(prefiks + 'usendt', { navn: prefiks + 'usendt', anlegg: [] });
+      base.nede = false;
+      await Innlogging.oppdaterMerke();
+      this.sjekk('☁ sier hvor mange som ikke er sendt', /1 ikke sendt/.test(sky().textContent), sky().textContent);
+      Innlogging.utenNett = true;
+      await Innlogging.oppdaterMerke();
+      this.sjekk('  og «Uten nett» uten nett', /Uten nett/.test(sky().textContent), sky().textContent);
+      Innlogging.utenNett = false;
+      await Innlogging.oppdaterMerke();
+
+      // et klikk på startsiden åpner prosjektet
+      App.P = App.nyttProsjekt();
+      App.visAnleggsvalg();
+      await this.ventTil(() => rader().length === 5);
+      rader()[0].click();
+      await this.ventTil(() => App._aapnetSom === prefiks + 'sky6');
+      this.sjekk('et klikk på startsiden åpner prosjektet', App._aapnetSom === prefiks + 'sky6', String(App._aapnetSom));
+
+      // telefonen på 390 px: ☁ er et ikon på 44 px, og toppen er én rad – også med et langt anleggsnavn
+      App.P = App.nyttProsjekt();
+      App.anlegg().navn = 'Fv 42 Moi – gang- og sykkelveg langs fylkesvegen';
+      App.visAnleggsvelger();
+      App.visAnleggsvalg();
+      const tlf = await this.somTelefon();
+      const sb = sky().getBoundingClientRect();
+      this.sjekk('telefon: ☁ er et ikon på 44 px', synlig(sky()) && sb.width >= 43.5 && sb.width <= 60 && sb.height >= 43.5,
+        Math.round(sb.width) + '×' + Math.round(sb.height));
+      this.sjekk('  og toppen er én rad på 390 px', tlf.enRad(), tlf.beskriv());
+      this.sjekk('  og ingenting stikker ut til siden', tlf.bred(), String(document.body.scrollWidth));
+      // startboksen ligger over kartets knapper og kildetekst, ikke under
+      const vb = id('velganlegg').getBoundingClientRect();
+      const midt = document.elementFromPoint(vb.left + vb.width - 30, vb.top + 30);
+      this.sjekk('  og startboksen ligger øverst', synlig(id('velganlegg')) && id('velganlegg').contains(midt),
+        midt ? (midt.id || midt.className) : 'ingenting');
+      const kf = document.querySelector('.kartflate').getBoundingClientRect();
+      this.sjekk('  og innenfor kartet, ikke oppå toppen', vb.top >= kf.top - 1 && vb.bottom <= kf.bottom + 1,
+        Math.round(vb.top) + '–' + Math.round(vb.bottom) + ' i ' + Math.round(kf.top) + '–' + Math.round(kf.bottom));
+      await tlf.tilbake();
+
+      // utlogget igjen: knappen og lista er borte
+      Innlogging.stopp();
+      Lager.felles = null;
+      App.visLagretMerke();
+      App.P = App.nyttProsjekt();
+      App.visAnleggsvalg();
+      await this.vent(40);
+      this.sjekk('lokalt igjen: ☁ og skylista er borte', !synlig(sky()) && !synlig(id('skyliste')));
+    });
+  },
+
   async fellesInnlogging() {
     await this.medFellesbase(async ({ base, OLA, m, lager, levende, settProsjekt, prefiks }) => {
       localStorage.setItem('massekalk.fellesbase.opplastet', '1');
@@ -636,27 +765,20 @@ const Nettlesertest = {
       this.sjekk('brukerknappen viser e-posten', !!knapp() && knapp().textContent.trim() === OLA.epost,
         knapp() ? knapp().textContent : 'ingen knapp');
       /* BRUKERKNAPPEN STÅR FRAMME I TOPPEN, foran ☰ – ikke inne i menyen,
-         der PDF ligger nå. På telefonen er den et ikon på 44 px, så toppen
-         holder én rad. */
+         der PDF ligger nå. På telefonen er det ikke plass: der ligger den i
+         ☰ med e-posten, som Lagre, og toppen holder én rad. */
       const synlig = e => !!e && (e.checkVisibility ? e.checkVisibility() : e.offsetParent !== null);
       this.sjekk('  og står framme i toppen, foran ☰',
         !!knapp() && knapp().nextElementSibling === document.getElementById('knappMeny') && synlig(knapp())
         && !document.getElementById('toppmeny').contains(knapp()));
-      StegUI.tvingSkjerm('mobil');
-      const pekerFoer = document.documentElement.getAttribute('data-peker');
-      document.documentElement.setAttribute('data-peker', 'grov');   // en telefon: finger
-      await this.vent(60);
-      const kb = knapp().getBoundingClientRect();
-      document.documentElement.setAttribute('data-peker', pekerFoer || 'fin');
-      const linje = document.getElementById('steglinje');
-      const toppH = document.querySelector('.topp').getBoundingClientRect().height
-        - (synlig(linje) ? linje.getBoundingClientRect().height : 0);
-      this.sjekk('  på telefonen: et ikon på 44 px', synlig(knapp()) && kb.width >= 43.5 && kb.width <= 60 && kb.height >= 43.5,
-        Math.round(kb.width) + '×' + Math.round(kb.height));
-      this.sjekk('  og toppen er fortsatt én rad', toppH <= 64, Math.round(toppH) + ' px');
-      this.sjekk('  og ingenting stikker ut til siden', document.documentElement.scrollWidth <= innerWidth + 1);
-      StegUI.tvingSkjerm(null);
-      await this.vent(60);
+      const tlf = await this.somTelefon();
+      this.sjekk('  på telefonen ligger den i ☰, med e-posten',
+        document.getElementById('toppmeny').contains(knapp()) && knapp().textContent.trim() === OLA.epost, knapp().textContent);
+      this.sjekk('  og toppen er én rad på 390 px', tlf.enRad(), tlf.beskriv());
+      this.sjekk('  og ingenting stikker ut til siden', tlf.bred(), String(document.body.scrollWidth));
+      await tlf.tilbake();
+      this.sjekk('  tilbake på PC står den foran ☰ igjen',
+        knapp().nextElementSibling === document.getElementById('knappMeny') && synlig(knapp()));
 
       /* -- logg ut spør når noe ikke er sendt -- */
       base.nede = true;
