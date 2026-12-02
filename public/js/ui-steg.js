@@ -279,8 +279,11 @@ const StegUI = {
     const hjelp = document.getElementById('steghjelp');
     const snar = document.getElementById('stegsnarveier');
     const neste = document.getElementById('stegNeste');
-    if (hjelp) hjelp.textContent = steg ? this.hjelpFor(steg, anlegg) : '';
-    if (hjelp) hjelp.classList.toggle('skjult', !steg);
+    /* FØR TYPEN ER VALGT, står panelet ikke tomt: det peker på valget over
+       kartet, så en ny bruker ser hvor man begynner. */
+    if (hjelp) hjelp.textContent = steg ? this.hjelpFor(steg, anlegg)
+      : 'Velg hva du skal regne på over kartet – så kommer stegene her, ett om gangen.';
+    if (hjelp) hjelp.classList.remove('skjult');
     if (snar) {
       snar.innerHTML = '';
       for (const s of (steg && steg.snarveier) || []) {

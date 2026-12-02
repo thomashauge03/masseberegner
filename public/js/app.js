@@ -8058,6 +8058,9 @@ const App = {
     const ulagret = this.harUlagret();
     k.classList.toggle('ulagret', ulagret);
     k.title = ulagret ? 'Det er endringer som ikke er lagret' : 'Alt er lagret';
+    // på telefonen ligger Lagre inne i ☰ – da er det ☰ som må vise prikken
+    const meny = document.getElementById('knappMeny');
+    if (meny) meny.classList.toggle('harulagret', ulagret);
   },
 
   async apneDialog() {

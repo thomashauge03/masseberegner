@@ -1542,6 +1542,14 @@ table.avvikliste tr.utenfor td { color: var(--data-skjaering); font-weight: 600;
    plass fra den. Panelet lukker seg selv ved klikk utenfor og ved Escape. */
 .verktoygruppe { position: relative; display: inline-flex; align-items: center; gap: 5px; }
 .menyknapp { font-weight: 600; }
+/* På telefonen ligger Lagre inne i ☰, og prikken på Lagre synes ikke før
+   menyen er åpen. Da er det ☰ som sier fra om at noe ikke er lagret. */
+html[data-skjerm="mobil"] .menyknapp.harulagret { position: relative; }
+html[data-skjerm="mobil"] .menyknapp.harulagret::after {
+  content: ''; position: absolute; top: -3px; right: -3px;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--kant-sterk);
+}
 .menyknapp[aria-expanded="true"] { background: var(--hm-raud); border-color: var(--hm-raud); color: #fff; }
 /* FAST POSISJON, IKKE ABSOLUTT.
    Menyen lå `absolute` inne i panelhodet, og panelhodet har `overflow: auto`.

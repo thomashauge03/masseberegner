@@ -4874,6 +4874,9 @@ const Nettlesertest = {
       App.visAnleggsvelger(); App.visAnleggsvalg();
       await this.vent(60);
       this.sjekk('steglinja er skjult før man har valgt', !synlig(id('steglinje')));
+      // stegpanelet står ikke tomt: det sier hvor man begynner
+      this.sjekk('    og stegpanelet sier hvor man begynner',
+        synlig(id('steghjelp')) && /velg/i.test(id('steghjelp').textContent), id('steghjelp').textContent);
       App.P.stikkpunkter = [{ id: 's1', lat: 58.14, lon: 7.07 }];
       App.visAnleggsvelger(); App.visAnleggsvalg();
       await this.vent(60);
@@ -5179,6 +5182,28 @@ const Nettlesertest = {
       const uten = topp.getBoundingClientRect().height - (synlig(linje) ? linje.getBoundingClientRect().height : 0);
       this.sjekk('mobil: toppen er én rad pluss stegene', uten <= 64, Math.round(uten) + ' px');
       this.sjekk('mobil: Lagre ligger i menyen', id('toppmeny').contains(id('knappLagre')));
+      // Lagre ligger skjult i ☰ – da må ☰ si fra om noe ikke er lagret
+      const prikk = () => { const c = getComputedStyle(id('knappMeny'), '::after').content; return c !== 'none' && c !== 'normal' && c !== ''; };
+      const harUlagret = App.harUlagret;
+      try {
+        App.harUlagret = () => true;
+        App.visLagretMerke();
+        this.sjekk('mobil: ☰ viser prikken når noe ikke er lagret', prikk());
+        App.harUlagret = () => false;
+        App.visLagretMerke();
+        this.sjekk('    og ikke når alt er lagret', !prikk());
+        App.harUlagret = () => true;
+        App.visLagretMerke();
+        StegUI.tvingSkjerm('pc');
+        await this.vent(40);
+        // på PC står Lagre selv framme med sin prikk
+        this.sjekk('pc: ☰ har ingen prikk', !prikk());
+        StegUI.tvingSkjerm('mobil');
+        await this.vent(40);
+      } finally {
+        App.harUlagret = harUlagret;
+        App.visLagretMerke();
+      }
       this.sjekk('mobil: bare aktivt steg har navn',
         [...linje.querySelectorAll('.stegknapp')].filter(k => synlig(k.querySelector('.stegnavn'))).length === 1);
       this.sjekk('mobil: stegpanelet ligger over kartet, nede',
