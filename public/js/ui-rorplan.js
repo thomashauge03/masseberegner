@@ -962,7 +962,7 @@ const RorPlanUI = {
     const app = this.app, P = () => this.plan(), mp = () => app.P.mal.plan;
     const ferdig = () => { app.tegnAlt(); app.planlegg(30); };
     const rorAv = id => P().ror.find(x => x.id === id);
-    for (const b of e.querySelectorAll('[data-linje]')) b.onclick = () => RorUI.velgLinje(b.dataset.linje);
+    for (const b of e.querySelectorAll('[data-linje]')) b.onclick = () => RorUI.velgLinje(b.dataset.linje, { visIKart: true });
     for (const b of e.querySelectorAll('[data-plannytt]')) {
       b.onclick = () => this.rorDialog({ tittel: 'Nytt rør i traseen', flere: true, notis: '', rader: [{ kode: this._sistKode || '', side: 0, regel: '' }],
         lagre: rader => {

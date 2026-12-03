@@ -36,11 +36,14 @@ const Rorprofil = {
       this.lerret.style.cursor = this._dra ? 'ns-resize'
         : this._kontrollVed(e.clientX - r.left, e.clientY - r.top) ? 'pointer' : '';
       this.tegn();
+      // stedet i kartet – ikke mens et kontrollpunkt dras i høyden
+      if (typeof Kart !== 'undefined' && Kart.visProfilSted) Kart.visProfilSted(this._dra ? null : this.stedVed(this.peker));
     });
     this.lerret.addEventListener('mouseleave', () => {
       this.peker = null; this._dra = null; this._paRor = null;
       this.lerret.style.cursor = '';
       this.tegn();
+      if (typeof Kart !== 'undefined' && Kart.visProfilSted) Kart.visProfilSted(null);
     });
     /* Et tegnet rør redigeres her: klikk på et kontrollpunkt åpner
        punktfeltet, dra låser det på ny høyde, og klikk på røret mellom
@@ -88,7 +91,34 @@ const Rorprofil = {
       /* Beregningen med det nye punktet er ikke ferdig ennå – høyden og
          stasjonen er det røret har der det ble klikket. */
       if (pid) RorPlanUI.punktfelt(d.linje.id, pid, { s, bunn: RorPlan.bunnFraTopp(topp, d.kode) });
+      return;
     }
+    /* ET KLIKK ANDRE STEDER I PROFILEN FLYTTER KARTET DIT. Man ser lite
+       overdekning eller et lavbrekk i profilen og vil se hvor det er – før
+       måtte man lete det fram i kartet selv. Zoomet inn til minst 19, så
+       man ser rørene og punktene rundt. */
+    const sted = this.stedVed(e.clientX - this.lerret.getBoundingClientRect().left);
+    if (sted && typeof Kart !== 'undefined' && Kart.kart) Kart.kart.setView(sted, Math.max(Kart.kart.getZoom(), 19));
+  },
+
+  /**
+   * Stedet i kartet (L.LatLng) for x-en `px` i profilen på skjermen – eller
+   * null utenfor røret. Profilens prøver har x og y i sonen resultatet ble
+   * regnet i; stedet ligger på røret mellom de to nærmeste.
+   */
+  stedVed(px) {
+    const sk = this._skala, res = this.app && this.app.resultat;
+    if (px == null || !sk || !sk.d || !sk.d.profil || !res || !Number.isFinite(res.sone)) return null;
+    const P = sk.d.profil.prover || [];
+    if (!P.length) return null;
+    const L0 = P[P.length - 1].s, s = sk.sAv(px);
+    if (!(s >= -0.5 && s <= L0 + 0.5)) return null;
+    let i = 1;
+    while (i < P.length - 1 && P[i].s < s) i++;
+    const a = P[Math.max(0, i - 1)], b = P[i] || a;
+    const t = b.s > a.s ? Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s))) : 0;
+    const g = Geo.fraUtm(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), res.sone);
+    return L.latLng(g.lat, g.lon);
   },
 
   /** Alt profilen trenger for ett rør. */
@@ -132,7 +162,7 @@ const Rorprofil = {
     const lesning = this.tegnPaa(this.lerret, d, { peker: this.peker, bunn: 48 });
     const e = document.getElementById('rorEtikett');
     if (e) {
-      e.textContent = lesning || (d ? `${d.linje.kode} – pek i profilen for tall`
+      e.textContent = lesning || (d ? `${d.linje.kode} – pek i profilen for tall, klikk for å se stedet i kartet`
         : (app && app.erRor() ? 'Ingen rør å vise ennå' : '–'));
     }
     /* Mens et kontrollpunkt dras: en ring der det havner, og høyden det får

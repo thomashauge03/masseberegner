@@ -19,6 +19,11 @@ const RorUI = {
   /* Hjelpeteksten til «Endre punkt» – i statuslinja når verktøyet slås på, og
      i kartet når man klikker ved siden av et punkt. */
   PUNKT_HJELP: 'Dra et punkt dit det skal stå, eller klikk på det for å slette det. Høyden står. Rediger avslutter.',
+  /* «Stikkledning»: det som klikkes ut nå – se `_stikkKlikk` og
+     Ror.leggTilStikk. Null når ingen er i gang. */
+  _stikk: null,
+  STIKK_HJELP: 'Klikk på røret der stikket eller det nye røret går ut – så gir du det navn og dimensjon og klikker ut punktene. '
+    + 'Rediger avslutter.',
 
   init(app) {
     this.app = app;
@@ -69,11 +74,11 @@ const RorUI = {
         await this.importerFiler(filer, this._laast(this.app.anlegg()) ? { nytt: true } : {});
       });
     }
-    if (id('ror_velg')) id('ror_velg').onchange = e => this.velgLinje(e.target.value);
+    if (id('ror_velg')) id('ror_velg').onchange = e => this.velgLinje(e.target.value, { visIKart: true });
     if (id('ror_forrige')) id('ror_forrige').onclick = () => this.blaa(-1);
     if (id('ror_neste')) id('ror_neste').onclick = () => this.blaa(1);
     for (const [knapp, modus] of [['verktoyRorAv', 'rorAv'], ['verktoyRorBryt', 'rorBryt'], ['verktoyRorNavn', 'rorNavn'], ['verktoyRorObjekt', 'rorObjekt'],
-      ['verktoyRorKoble', 'rorKoble'], ['verktoyRorEndre', 'rorEndre'], ['verktoyRorPunkt', 'rorPunkt'], ['verktoyRorRett', 'rorRett']]) {
+      ['verktoyRorKoble', 'rorKoble'], ['verktoyRorEndre', 'rorEndre'], ['verktoyRorStikk', 'rorStikk'], ['verktoyRorPunkt', 'rorPunkt'], ['verktoyRorRett', 'rorRett']]) {
       if (id(knapp)) id(knapp).onclick = () => Kart.settModus(Kart.modus === modus ? 'rediger' : modus);
     }
     // Profil eller 3D i rørpanelet
@@ -284,10 +289,181 @@ const RorUI = {
       if (!this._nyttPunkt(r, u, tol, iFila)) return;
     } else if (modus === 'rorRett') {
       if (!this._rettUt(r, u, tol, iFila)) return;
+    } else if (modus === 'rorStikk') {
+      if (!this._stikkKlikk(r, u, tol, iFila)) return;
     }
     Kart.tegn();
     this.vis();
     app.planlegg(30);
+  },
+
+  /**
+   * «Stikkledning»: første klikk på et rør (et punkt eller et sted på en
+   * strek) spør om navnet og dimensjonen – se `stikkDialog`. Så legger hvert
+   * klikk et punkt til stikket, som ett angresteg. Stikket avsluttes med et
+   * klikk på det siste punktet, eller på et punkt på et annet rør (en kum,
+   * enden av et rør, et sted på en strek) – da kobles det dit. Rediger og
+   * Esc avslutter der det står. Gir true når anlegget er endret.
+   */
+  _stikkKlikk(r, u, tol, iFila) {
+    const app = this.app;
+    const bygg = Ror.byggLinjer(r, app.P.mal, iFila);
+    const avstand = p => Math.hypot(p.o - u.x, p.n - u.y);
+    const alle = [];
+    for (const l of bygg.linjer) for (const p of l.punkter) alle.push(p);
+    const naermest = liste => liste.reduce((b, p) => {
+      const d = avstand(p);
+      return d <= tol && (!b || d < b.d) ? { p, d } : b;
+    }, null);
+    const s = this._gjeldendeStikk(r);
+    if (!s) {
+      const pt = naermest(alle.concat(bygg.enslige, bygg.objekter));
+      const t = pt ? null : this._paaRoret(bygg, u, tol);
+      if (!pt && !(t && t.a)) { this._bom(tol, 'Klikk på et rør eller et punkt der stikket skal gå ut'); return false; }
+      const fra = pt ? { id: pt.p.id } : { paaStrekk: [t.a.id, t.b.id], o: t.p.o, n: t.p.n };
+      this.stikkDialog(fra, pt ? pt.p : t.a);
+      return false;
+    }
+    const navn = `«${s.kode}»`;
+    const egne = new Set((s.punkter || []).concat(s.kobling ? [s.kobling] : []));
+    const siste = s.punkter && s.punkter.length ? s.punkter[s.punkter.length - 1] : null;
+    const pt = naermest(alle.concat(bygg.enslige, bygg.objekter).filter((p, i, a) => a.findIndex(q => q.id === p.id) === i));
+    if (pt && siste && pt.p.id === siste) {
+      this._stikk = null;
+      app.status(`${navn} er ferdig. Klikk på et rør for å begynne på et nytt stikk, eller Rediger.`);
+      Kart.tegnRor();
+      return false;
+    }
+    if (pt && egne.has(pt.p.id)) {
+      app.status(`Punktet hører til stikket – klikk på det siste punktet for å avslutte ${navn}`);
+      return false;
+    }
+    // et punkt på et annet rør, eller streken til et rør stikket ikke er en del av: stikket ender der
+    const t = pt || !siste ? null : this._paaRoret(bygg, u, tol);
+    const annenStrek = t && t.a && !t.l.punkter.some(p => egne.has(p.id));
+    if (siste && (pt || annenStrek)) {
+      app.merk('avsluttet stikk ' + s.kode);
+      let til = pt ? pt.p.id : null;
+      if (!til) {
+        til = Ror.nyPunktId(r);
+        r.retting.nye.push({ id: til, nr: (t.a.nr + t.b.nr) / 2, kode: t.a.kode, o: +t.p.o.toFixed(3), n: +t.p.n.toFixed(3),
+          z: +(t.a.z + t.t * (t.b.z - t.a.z)).toFixed(3), paaStrekk: [t.a.id, t.b.id] });
+        Ror.brukRetting(r);
+      }
+      const hvor = pt ? pt.p : t.p;
+      Ror.avsluttStikk(r, s, til);
+      this._stikk = null;
+      app.status(`${navn} er koblet til ${hvor.kode} og ferdig. Høydene er der stikket gikk ut – `
+        + 'rett dem med «Endre punkt» eller «Hev/senk hele biten».');
+      return true;
+    }
+    app.merk('la til punkt i stikk ' + s.kode);
+    const svar = Ror.leggTilStikk(r, s, u.x, u.y);
+    if (svar.feil) { app.status(svar.feil); return false; }
+    const ider = [s.kobling].concat(s.punkter);
+    const pk = ider.map(id => r.punkter.find(p => p.id === id)).filter(Boolean);
+    let lengde = 0;
+    for (let k = 1; k < pk.length; k++) lengde += Math.hypot(pk[k].o - pk[k - 1].o, pk[k].n - pk[k - 1].n);
+    app.status(`${navn}: ${s.punkter.length} punkt, ${Rapport.tall(lengde, 1)} m, høyden ${Rapport.tall(s.z, 2)}. `
+      + 'Klikk videre – på siste punkt for å avslutte, eller på en kum eller et annet rør for å avslutte der.');
+    return true;
+  },
+
+  /**
+   * Stikket som klikkes ut, rettet etter et angresteg: punkt som er angret
+   * bort, er ikke med lenger. Er alle stikkets punkt borte, begynner det på
+   * nytt fra der det gikk ut – et punkt som ble satt inn på hovedrøret,
+   * brukes igjen i stedet for å settes inn én gang til.
+   */
+  _gjeldendeStikk(r) {
+    const s = this._stikk;
+    if (!s || !s.kobling) return s;
+    const nye = new Set(((r.retting && r.retting.nye) || []).map(q => q.id));
+    s.punkter = (s.punkter || []).filter(id => nye.has(id));
+    const finnes = r.punkter.some(p => p.id === s.kobling);
+    if (!s.punkter.length || !finnes) {
+      if (finnes) s.fra = { id: s.kobling };
+      s.kobling = null;
+      s.punkter = [];
+    }
+    return s;
+  },
+
+  /** Ringene kartet tegner rundt stikket: der det går ut, og det siste punktet. */
+  _stikkRinger() {
+    const s = this._stikk, r = this.app && this.app.P && this.app.P.ror;
+    if (!s || !r) return [];
+    const punkt = id => r.punkter.find(p => p.id === id);
+    const ut = [];
+    const start = s.kobling ? punkt(s.kobling) : s.fra && s.fra.id != null ? punkt(s.fra.id) : s.fra;
+    if (start && Number.isFinite(start.o)) ut.push({ p: start });
+    const siste = s.punkter && s.punkter.length ? punkt(s.punkter[s.punkter.length - 1]) : null;
+    if (siste) ut.push({ p: siste });
+    return ut;
+  },
+
+  /**
+   * Spør om navnet og dimensjonen til stikket som går ut fra `fra` på røret
+   * med punktet `hoved`. Et navn som finnes, beholder sin dimensjon; et nytt
+   * får den som står i feltet – fylt inn fra navnet til brukeren skriver sin
+   * egen. Ingenting legges inn før det første punktet er klikket ut.
+   */
+  stikkDialog(fra, hoved) {
+    const app = this.app, r = app.P.ror;
+    const boks = document.getElementById('dialog');
+    const innhold = document.getElementById('dialoginnhold');
+    const lukkeknapp = document.getElementById('dialogLukk');
+    const hk = r.koder[Ror.kanonisk(r, hoved.kode)] || r.koder[hoved.kode] || Ror.tolkKode(hoved.kode);
+    const ledninger = Object.keys(r.koder || {}).filter(k => r.koder[k] && r.koder[k].form === 'linje')
+      .sort((a, b) => a.localeCompare(b, 'nb'));
+    const eksempel = (hk.system && hk.system !== 'annet' ? hk.system + ' ' : '') + '32';
+    document.getElementById('dialogtittel').textContent = 'Stikkledning';
+    innhold.innerHTML = `
+      <p class="notis" style="font-size:13px">Går ut fra <b>${escapeHtml(hoved.kode)}</b>${hk.dim ? ' · ' + hk.dim + ' mm' : ''}</p>
+      <div class="rorinnstilling"><label for="rorStikkNavn">Navn</label>
+        <input id="rorStikkNavn" list="rorStikkNavneliste" autocomplete="off" placeholder="f.eks. ${escapeAttr(eksempel)}">
+        <datalist id="rorStikkNavneliste">${ledninger.map(k => `<option value="${escapeAttr(k)}">`).join('')}</datalist></div>
+      <div class="rorinnstilling"><label for="rorStikkDim">Dimensjon</label>
+        <input id="rorStikkDim" class="minitall" type="number" min="1" max="3000" step="1"> mm</div>
+      <p class="notis" id="rorStikkForklaring">Et nytt navn blir en egen ledning i kodetabellen, med lengden for seg. Velg et navn
+        som finnes, så blir stikket en del av den ledningen. Høyden er den ${escapeHtml(hoved.kode)} har der stikket går ut –
+        rett den etterpå med «Endre punkt» eller «Hev/senk hele biten».</p>
+      <div class="knapperad" style="justify-content:flex-end">
+        <button class="knapp" id="rorStikkAvbryt">Avbryt</button>
+        <button class="knapp primaer" id="rorStikkOk">Klikk ut stikket</button>
+      </div>`;
+    const gammelLukk = lukkeknapp.onclick;
+    const lukk = () => { boks.classList.add('skjult'); lukkeknapp.onclick = gammelLukk; Kart.tegnRor(); };
+    lukkeknapp.onclick = () => { this._stikk = null; lukk(); };
+    const navnFelt = innhold.querySelector('#rorStikkNavn');
+    const dimFelt = innhold.querySelector('#rorStikkDim');
+    let egenDim = false;
+    const finnes = navn => r.koder[Ror.kanonisk(r, navn)] || r.koder[navn] || null;
+    navnFelt.oninput = () => {
+      const navn = navnFelt.value.trim(), k = finnes(navn);
+      dimFelt.disabled = !!k;
+      if (k) { dimFelt.value = k.dim || ''; return; }
+      if (!egenDim) dimFelt.value = Ror.tolkKode(navn).dim || '';
+    };
+    dimFelt.oninput = () => { egenDim = true; };
+    innhold.querySelector('#rorStikkAvbryt').onclick = () => { this._stikk = null; lukk(); app.status(this.STIKK_HJELP); };
+    innhold.querySelector('#rorStikkOk').onclick = () => {
+      const navn = navnFelt.value.trim();
+      if (!navn) { navnFelt.focus(); app.status('Skriv et navn på stikket – for eksempel «' + eksempel + '»'); return; }
+      const k = finnes(navn);
+      if (k && k.form !== 'linje') { navnFelt.focus(); app.status(`«${navn}» er et punkt i kodetabellen – velg et rørnavn`); return; }
+      const dim = Ror.dimensjon(dimFelt.value);
+      this._stikk = { kode: navn, dim: k ? undefined : dim || undefined, fra };
+      lukk();
+      app.status(`Klikk der «${navn}» går, punkt for punkt. Klikk på siste punkt for å avslutte, `
+        + 'eller på en kum eller et annet rør for å avslutte der.');
+    };
+    navnFelt.onkeydown = dimFelt.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); innhold.querySelector('#rorStikkOk').click(); }
+    };
+    boks.classList.remove('skjult');
+    navnFelt.focus();
+    Kart.tegnRor();
   },
 
   /**
@@ -1319,9 +1495,14 @@ const RorUI = {
     this._valgtePunkter = l ? new Set(l.punkter.map(p => p.id)) : null;
   },
 
-  /** Velger et rør: kartet framhever det, profilen og 3D viser det. */
-  velgLinje(id) {
+  /**
+   * Velger et rør: kartet framhever det, profilen og 3D viser det.
+   * `visIKart`: kartet flyttes også dit – når røret velges i velgeren, med
+   * ◀ ▶ eller i lista. Klikkes det på i kartet, står kartet: der ser man det.
+   */
+  velgLinje(id, { visIKart = false } = {}) {
     this.valgt = id;
+    if (visIKart) Kart.visRor(id);
     this._huskValgt();
     const v = document.getElementById('ror_velg');
     if (v && v.value !== id) v.value = id;
@@ -1339,7 +1520,7 @@ const RorUI = {
     if (!v || !v.options.length) return;
     const i = Math.max(0, [...v.options].findIndex(o => o.value === this.valgt));
     const n = v.options.length;
-    this.velgLinje(v.options[(i + retning + n) % n].value);
+    this.velgLinje(v.options[(i + retning + n) % n].value, { visIKart: true });
   },
 
   _navn(l, res) {
@@ -1456,7 +1637,7 @@ const RorUI = {
       </div>`;
     GroftUI.koble(e);
     if (r.makin && typeof MakinUI !== 'undefined') MakinUI.kobleFane(e);
-    for (const b of e.querySelectorAll('[data-linje]')) b.onclick = () => this.velgLinje(b.dataset.linje);
+    for (const b of e.querySelectorAll('[data-linje]')) b.onclick = () => this.velgLinje(b.dataset.linje, { visIKart: true });
     e.querySelector('#rorSoneFane').onchange = ev => {
       app.merk('endret koordinatsystem');
       r.sone = +ev.target.value;

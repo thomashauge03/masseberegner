@@ -25,6 +25,14 @@
  * nøyaktighet, så man plasserer en tomt etter det, men måler ikke på det.
  */
 const KARTLAG = {
+  /* HVOR LANGT INN MAN KAN ZOOME. Et rør måles på centimeteren, og på zoom 21
+     er en skjermpiksel fire–fem centimeter her til lands – for grovt til å
+     legge et stikk på riktig side av en muffe. 23 er omkring én centimeter.
+     Bakgrunnene strekkes forbi sitt siste ekte nivå (maxNativeZoom); det som
+     er tegnet – rør, punkt, veg – er vektor og forblir skarpt. ALLE lagene
+     skal ha denne som maxZoom: et lag med lavere slutter å hente fliser og
+     blir borte nettopp der man har zoomet inn for å se nøye. */
+  maksZoom: 23,
   bakgrunner: [
     { navn: 'topo', tekst: 'Kart', tittel: 'Kartverkets topografiske kart', kv: 'topo' },
     { navn: 'toporaster', tekst: 'Turkart', tittel: 'Turkart (raster)', kv: 'toporaster' },
@@ -37,8 +45,8 @@ const KARTLAG = {
          yet available» – 2 521 byte, samme bilde over hele distrikts-Norge.
          Leaflet ser ingen feil og viser den. Uten grensen ville man zoomet inn
          for å plassere et hjørne og fått grå skjerm med sin egen tegning
-         svevende oppå. maxZoom 21 gjør at Leaflet strekker zoom 18-flisen i
-         stedet; tegningen er vektor og forblir skarp. */
+         svevende oppå. maxZoom (KARTLAG.maksZoom) gjør at Leaflet strekker
+         zoom 18-flisen i stedet; tegningen er vektor og forblir skarp. */
       maksEkte: 18,
       attribusjon: 'Flyfoto © Esri, Vantor, Microsoft, Earthstar Geographics',
       /* crossOrigin settes bevisst IKKE på denne. Tjenestens egen metadata sier
@@ -111,7 +119,7 @@ const Kart = {
         ? `https://cache.kartverket.no/v1/wmts/1.0.0/${b.kv}/default/webmercator/{z}/{y}/{x}.png`
         : b.url;
       const o = {
-        maxZoom: 21,
+        maxZoom: KARTLAG.maksZoom,
         maxNativeZoom: b.maksEkte || 18,
         zIndex: 100,
         attribution: b.attribusjon || '© Kartverket'
@@ -129,7 +137,11 @@ const Kart = {
     for (const v of KARTLAG.overlegg) {
       let lag;
       if (v.arcgis) {
-        lag = L.tileLayer.arcgisBilde(v.arcgis, { opacity: v.opacity, zIndex: v.zIndex, maxZoom: 21 });
+        /* Laserdataene har én meter mellom punktene. Zoom 20 er alt under en
+           desimeter per piksel – finere fliser viser ikke mer, de er bare
+           flere forespørsler. Lenger inn strekkes 20-flisen. */
+        lag = L.tileLayer.arcgisBilde(v.arcgis, { opacity: v.opacity, zIndex: v.zIndex,
+          maxZoom: KARTLAG.maksZoom, maxNativeZoom: 20 });
       } else {
         /* maxZoom MÅ SETTES.
            Leaflets standard for et flislag er 18, og kartet går til 21 fordi
@@ -139,10 +151,11 @@ const Kart = {
            nøyaktig på en grense.
            En WMS er ikke en flispyramide: den tegner på forespørsel i den
            målestokken man ber om. Å be om zoom 21 gir altså SKARPERE grenser,
-           ikke oppblåste. */
+           ikke oppblåste. Lenger inn enn 21 strekkes flisen: grensene er ikke
+           målt nøyere enn det, og hver zoom til ganger antallet forespørsler. */
         lag = L.tileLayer.wms(v.wms, {
           layers: v.lag, format: 'image/png', transparent: true,
-          opacity: v.opacity, zIndex: v.zIndex, maxZoom: 21,
+          opacity: v.opacity, zIndex: v.zIndex, maxZoom: KARTLAG.maksZoom, maxNativeZoom: 21,
           attribution: v.attribusjon, crossOrigin: 'anonymous',
           /* Klassen lar stilarket farge laget. Se `.kartlag-matrikkel` i
              app.css: eiendomsgrensene kommer som et ferdig bilde fra
@@ -361,7 +374,7 @@ const Kart = {
 
   init(app) {
     this.app = app;
-    const kart = L.map('kart', { zoomControl: true, doubleClickZoom: false }).setView([58.48, 7.21], 13); // Eiken
+    const kart = L.map('kart', { zoomControl: true, doubleClickZoom: false, maxZoom: KARTLAG.maksZoom }).setView([58.48, 7.21], 13); // Eiken
     this.kart = kart;
 
     this.byggLag();
@@ -576,7 +589,7 @@ const Kart = {
     for (const [id, navn] of [['verktoyTegn', 'tegn'], ['verktoyFlytt', 'rediger'],
       ['verktoySondering', 'sondering'], ['verktoyPlass', 'plass'], ['verktoyStikkrenne', 'stikkrenne'], ['verktoyTomt', 'tegnTomt'],
       ['verktoyMaal', 'maal'], ['verktoyRorAv', 'rorAv'], ['verktoyRorBryt', 'rorBryt'], ['verktoyRorNavn', 'rorNavn'], ['verktoyRorObjekt', 'rorObjekt'],
-      ['verktoyRorKoble', 'rorKoble'], ['verktoyRorEndre', 'rorEndre'], ['verktoyRorPunkt', 'rorPunkt'], ['verktoyRorRett', 'rorRett'], ['verktoyGroftStrekning', 'groftStrekning'], ['verktoyGroftSammen', 'groftSammen'],
+      ['verktoyRorKoble', 'rorKoble'], ['verktoyRorEndre', 'rorEndre'], ['verktoyRorStikk', 'rorStikk'], ['verktoyRorPunkt', 'rorPunkt'], ['verktoyRorRett', 'rorRett'], ['verktoyGroftStrekning', 'groftStrekning'], ['verktoyGroftSammen', 'groftSammen'],
       ['verktoyTrase', 'tegnTrase'], ['verktoyKum', 'kum'], ['verktoySnu', 'snuTrase'], ['verktoyStikk', 'settPunkt']]) {
       const el = document.getElementById(id);
       if (el) {
@@ -619,6 +632,7 @@ const Kart = {
         + 'på et punkt for å endre det. Rediger avslutter.');
     }
     if (m === 'rorPunkt') this.app.status(RorUI.PUNKT_HJELP);
+    if (m === 'rorStikk') this.app.status(RorUI.STIKK_HJELP);
     if (m === 'rorRett') {
       this.app.status('Klikk på røret der det skal begynne å gå rett, så der det skal slutte – punktene imellom flyttes inn på '
         + 'den rette linja mellom dem. Høydene står. Rediger avslutter.');
@@ -644,6 +658,8 @@ const Kart = {
        prikker druknet rørene. */
     if (m !== 'rorKoble' && typeof RorUI !== 'undefined') RorUI._kobleFra = null;
     if (m !== 'rorRett' && typeof RorUI !== 'undefined') RorUI._rettFra = null;
+    // et stikk er lagret punkt for punkt – å gå ut av verktøyet avslutter det der det står
+    if (m !== 'rorStikk' && typeof RorUI !== 'undefined') RorUI._stikk = null;
     if (m !== 'rorNavn' && typeof RorUI !== 'undefined') RorUI._navnValgt = null;
     if (this.app && this.app.erRor && this.app.erRor()) this.tegnRor();
   },
@@ -883,7 +899,7 @@ const Kart = {
     if (this.modus === 'tegnTrase') { RorPlanUI.tegnKlikk(e.latlng); return; }
     if (this.modus === 'kum' || this.modus === 'snuTrase') { RorPlanUI.kartklikk(this.modus, e.latlng); return; }
     if (this.modus === 'rorAv' || this.modus === 'rorBryt' || this.modus === 'rorKoble' || this.modus === 'rorEndre'
-      || this.modus === 'rorRett' || this.modus === 'rorNavn' || this.modus === 'rorObjekt') {
+      || this.modus === 'rorRett' || this.modus === 'rorNavn' || this.modus === 'rorObjekt' || this.modus === 'rorStikk') {
       RorUI.kartklikk(this.modus, e.latlng);
       return;
     }
@@ -2653,7 +2669,7 @@ const Kart = {
     const t = (v, d) => Rapport.tall(v, d);
     const bf = (res && res.bakkefaktor) || 1;
     // punktene vises også når man velger strekning – det er dem man klikker på
-    const rett = ['rorAv', 'rorBryt', 'rorNavn', 'rorObjekt','rorKoble', 'rorEndre', 'rorPunkt', 'rorRett', 'groftStrekning'].includes(this.modus);
+    const rett = ['rorAv', 'rorBryt', 'rorNavn', 'rorObjekt','rorKoble', 'rorEndre', 'rorStikk', 'rorPunkt', 'rorRett', 'groftStrekning'].includes(this.modus);
     // med et verktøy på er et klikk på røret til verktøyet, ikke et valg av røret
     const verktoy = rett || this.modus === 'groftSammen';
     /* GRØFTEKANTEN – der gravingen møter terrenget. Regnes én gang per
@@ -2792,13 +2808,46 @@ const Kart = {
           L.circleMarker(ll(q), { radius: 7, color: '#ffffff', weight: 2.5, fill: false, interactive: false }).addTo(this.lag.ror);
         }
       }
-      for (const valgt of [RorUI._kobleFra, this.modus === 'rorRett' ? RorUI._rettFra : null]) {
+      /* Stikket som klikkes ut: en ring der det går ut, og en om det siste
+         punktet – det er derfra neste klikk trekker streken. */
+      const stikk = this.modus === 'rorStikk' ? RorUI._stikkRinger() : [];
+      for (const valgt of [RorUI._kobleFra, this.modus === 'rorRett' ? RorUI._rettFra : null].concat(stikk)) {
         if (!valgt) continue;
         L.circleMarker(ll(valgt.p), { radius: 8, color: '#ffffff', weight: 2.5, fill: false, interactive: false })
           .addTo(this.lag.ror);
       }
     }
     if (r.plan) this.tegnPlan(r, bygg, res, ll);
+  },
+
+  /**
+   * Viser røret `id` i kartet – hele, med litt luft rundt. Når røret velges
+   * i profilens velger, med ◀ ▶ eller i lista; ikke når det klikkes på i
+   * kartet, der man alt ser det.
+   */
+  visRor(id) {
+    const app = this.app, r = app && app.P && app.P.ror;
+    if (!r || !app.erRor()) return;
+    const res = app.resultat && app.resultat.type === 'ror' ? app.resultat : null;
+    const l = (res && res.linjer.find(x => x.id === id)) || app.byggRor().linjer.find(x => x.id === id);
+    if (!l || !l.punkter.length) return;
+    this.kart.fitBounds(L.latLngBounds(l.punkter.map(p => Ror.tilLatLon(p, r.sone))), { padding: [40, 40], maxZoom: 20 });
+  },
+
+  /**
+   * Stedet pekeren står på i rørprofilen, som en ring i kartet – eller
+   * ingenting (`null`). Man ser noe i profilen og finner det her. Laget
+   * beholdes, så det bare flyttes mens pekeren går.
+   */
+  visProfilSted(ll) {
+    if (!ll) { if (this.lag.profilSted) this.kart.removeLayer(this.lag.profilSted); return; }
+    if (!this.lag.profilSted) {
+      this.lag.profilSted = L.circleMarker(ll, { radius: 8, color: '#ffffff', weight: 3, fillColor: '#d81e28',
+        fillOpacity: 1, interactive: false, className: 'profilsted' });
+    }
+    this.lag.profilSted.setLatLng(ll);
+    if (!this.kart.hasLayer(this.lag.profilSted)) this.lag.profilSted.addTo(this.kart);
+    this.lag.profilSted.bringToFront();
   },
 
   /**
@@ -2927,7 +2976,7 @@ L.TileLayer.ArcgisBilde = L.TileLayer.extend({
   initialize(tjeneste, opsjoner) {
     this._tjeneste = tjeneste;
     L.TileLayer.prototype.initialize.call(this, '', Object.assign({
-      maxZoom: 21, attribution: '© Kartverket høydedata', crossOrigin: 'anonymous'
+      maxZoom: KARTLAG.maksZoom, attribution: '© Kartverket høydedata', crossOrigin: 'anonymous'
     }, opsjoner));
   },
   getTileUrl(kord) {

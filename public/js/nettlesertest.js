@@ -202,8 +202,8 @@ const Nettlesertest = {
       'grensesnittbredder', 'panelhoder', 'utseende', 'steg', 'mobilbilde',
       'tomt', 'tomteksport', 'tomterydding', 'tomtsnittOverbygning',
       'gl3d', 'tomt3d', 'veg3d', 'gpuSammeBilde', 'gpuGlatt', 'gpuReserve', 'gpuLysOgLuft', 'gpuMaterialer', 'kartlag', 'tegningLager', 'tegningPdf', 'tegningA', 'tegningB', 'tegningC',
-      'rorArbeidsbilde', 'rorBeregning', 'utenGroft', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorNavn', 'rorPunktEksport', 'rorLeggInn',
-      'rorProfil', 'ror3d', 'rorRapport', 'rorPdf', 'rorForklaring',
+      'rorArbeidsbilde', 'rorBeregning', 'utenGroft', 'rorImport', 'makinHenting', 'makinLaas', 'triangulering', 'rorSone', 'rorKart', 'rorAndreFullt', 'rorFane', 'rorRetting', 'rorSlaSammen', 'rorEndre', 'rorPunkt', 'rorRett', 'rorStikk', 'rorNavn', 'rorPunktEksport', 'rorLeggInn',
+      'rorProfil', 'rorProfilKart', 'ror3d', 'rorRapport', 'rorPdf', 'rorForklaring',
       'groftBeregning', 'groftFane', 'groftKoder', 'groftVerktoy', 'groftKnutepunkt', 'groftProfil', 'groft3d',
       'groftRapport', 'groftAvstiving',
       'planBeregning', 'planNyttAnlegg', 'planTegnTrase', 'planRediger', 'planFane', 'planProfil', 'planRapport',
@@ -10403,6 +10403,19 @@ const Nettlesertest = {
           'maxNativeZoom ' + f.options.maxNativeZoom);
         this.sjekk('men lar Leaflet strekke lenger inn',
           f.options.maxZoom >= 21, 'maxZoom ' + f.options.maxZoom);
+        /* NÆRMERE ENN ZOOM 21. Et rør måles på centimeteren, og på 21 er en
+           skjermpiksel fire–fem centimeter her til lands. Kartet går til 23
+           (omkring én centimeter), og ALLE lagene må gå like langt – et lag
+           med lavere maxZoom slutter å hente fliser og blir borte akkurat
+           der man har zoomet inn for å se nøye. */
+        const maks = Kart.kart.getMaxZoom();
+        this.sjekk('kartet går til zoom 23', maks >= 23, 'maks ' + maks);
+        const alle = Object.entries(Kart.bakgrunner).concat(Object.entries(Kart.overlegg));
+        const korte = alle.filter(([, l]) => !(l.options.maxZoom >= maks)).map(([n, l]) => n + ' ' + l.options.maxZoom);
+        this.sjekk('og hvert bakgrunns- og overleggslag går like langt', korte.length === 0, korte.join(', ') || 'alle');
+        const skygge = Kart.overlegg.skygge;
+        this.sjekk('skyggen hentes ikke finere enn laserdataene (zoom 20)',
+          skygge && skygge.options.maxNativeZoom === 20, 'maxNativeZoom ' + (skygge && skygge.options.maxNativeZoom));
         this.sjekk('og attribusjonen står i laget',
           /Esri/.test(f.options.attribution || ''), f.options.attribution || 'ingen');
 
@@ -13627,6 +13640,121 @@ ${rader.join('\n')}
     }
   },
 
+  /**
+   * «Stikkledning»: et nytt rør ut fra et rør som finnes, med eget navn og
+   * egen dimensjon. Klikk på røret der det går ut, gi det navn, klikk ut
+   * punktene – og avslutt på siste punkt, på et annet rør eller med Rediger.
+   * Hvert punkt er ett angresteg. Se Ror.leggTilStikk.
+   */
+  async rorStikk() {
+    const foer = JSON.stringify(App.P);
+    const id = x => document.getElementById(x);
+    try {
+      App.P = App.nyttProsjekt();
+      await RorUI.importerTekst(this._rorXml(), 'asbuilts_Prove.xml', {}, { sone: 32, maal: 'nytt' });
+      await this.ventPaBeregning(30000);
+      const o = Geo.tilUtm(58.1412, 7.0705, 32);
+      const ll = (x, y) => { const g = Geo.fraUtm(o.x + x, o.y + y, 32); return L.latLng(g.lat, g.lon); };
+      const r = () => App.P.ror;
+      const varsel = id('kartvarsel');
+      /* Med musa, helt inn: zoom 22 – så tett at 90PE og 180 PE (én meter
+         imellom) ikke tar hverandres klikk. IMPORTEN ZOOMER TIL RØRENE MED
+         EN ANIMASJON, og slutten av den (250 ms) setter kartet tilbake på
+         zoom 16 om vi har satt 22 imens – da ble toleransen over en meter, og
+         klikket traff 180 PE. Derfor ventes det, og zoomen sjekkes. */
+      await this.vent(400);
+      const mus = async (x, y) => {
+        for (let i = 0; i < 3; i++) {
+          Kart.kart.setView(ll(x, y), 22, { animate: false });
+          await this.vent(80);
+          if (Kart.kart.getZoom() === 22) break;
+          await this.vent(300);
+        }
+        const k = Kart.kart.latLngToContainerPoint(ll(x, y)), rute = Kart.kart.getContainer().getBoundingClientRect();
+        const cx = rute.left + k.x, cy = rute.top + k.y;
+        const el = document.elementFromPoint(cx, cy);
+        for (const type of ['mousedown', 'mouseup', 'click']) {
+          el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0 }));
+        }
+        await this.vent(80);
+      };
+      const stikkrør = kode => (App.resultat.linjer || []).filter(l => l.kode === kode);
+      this.sjekk('knappen «Stikkledning» vises', !!id('verktoyRorStikk') && !id('verktoyRorStikk').classList.contains('skjult'));
+      Kart.settModus('rorStikk');
+      this.sjekk('modusen står på', Kart.modus === 'rorStikk' && id('verktoyRorStikk').classList.contains('aktiv'));
+
+      // 1. ut fra midt på 90PE, mellom 20 og 30
+      await mus(25, -0.1);
+      this.sjekk('et klikk på røret spør om navnet', !id('dialog').classList.contains('skjult') && !!id('rorStikkNavn'));
+      this.sjekk('  og ingenting er lagt inn ennå', !(r().retting.nye || []).length);
+      id('rorStikkNavn').value = '40PE';
+      id('rorStikkNavn').dispatchEvent(new Event('input', { bubbles: true }));
+      this.sjekk('  dimensjonen fylles inn fra navnet', id('rorStikkDim').value === '40', id('rorStikkDim').value);
+      id('rorStikkOk').click();
+      this.sjekk('  dialogen lukkes, og stikket er startet', id('dialog').classList.contains('skjult') && !!RorUI._stikk);
+      await mus(25, -10);
+      await mus(25, -30);
+      await this.ventPaBeregning(30000);
+      const st = stikkrør('40PE');
+      this.sjekk('stikket er et eget rør på 30 m', st.length === 1 && Math.abs(st[0].lengde - 30) < 0.05,
+        st.map(l => l.lengde.toFixed(2)).join(', '));
+      this.sjekk('  med dimensjon 40 i kodetabellen', r().koder['40PE'] && r().koder['40PE'].dim === 40 && r().koder['40PE'].form === 'linje',
+        JSON.stringify(r().koder['40PE']));
+      const kobling = st[0] && st[0].punkter[0];
+      this.sjekk('  og går ut fra et nytt punkt på 90PE', !!kobling && kobling.lagtTil && kobling.kode === '90PE'
+        && Math.abs(kobling.o - o.x - 25) < 0.3, JSON.stringify(kobling && { kode: kobling.kode, x: kobling.o - o.x }));
+      this.sjekk('  med høyden 90PE har der, på alle punktene', st[0] && st[0].punkter.every(p => Math.abs(p.z - 19.75) < 0.01),
+        st[0] && st[0].punkter.map(p => p.z).join(' '));
+      const hoved = (App.resultat.linjer || []).filter(l => l.kode === '90PE' && l.punkter.some(p => p.id === kobling.id));
+      this.sjekk('90PE henger fortsatt sammen gjennom punktet', hoved.length === 1 && hoved[0].punkter.length > 3);
+      await App.angre();
+      await this.ventPaBeregning(30000);
+      await this.vent(200);
+      this.sjekk('angre tar bort det siste punktet', stikkrør('40PE').length === 1 && Math.abs(stikkrør('40PE')[0].lengde - 10) < 0.05,
+        stikkrør('40PE').map(l => l.lengde.toFixed(2)).join(', '));
+      await mus(25, -20);
+      await this.ventPaBeregning(30000);
+      this.sjekk('  og stikket fortsetter fra det som står', stikkrør('40PE').length === 1 && Math.abs(stikkrør('40PE')[0].lengde - 20) < 0.05,
+        stikkrør('40PE').map(l => l.lengde.toFixed(2)).join(', '));
+      await mus(25, -20);
+      this.sjekk('et klikk på siste punkt avslutter stikket', !RorUI._stikk && Kart.modus === 'rorStikk',
+        varsel.textContent);
+
+      // 2. ut fra et målt punkt, med et navn som finnes, og avslutt på et annet rør
+      await mus(70, 0);
+      this.sjekk('et klikk på et punkt spør også', !id('dialog').classList.contains('skjult'));
+      id('rorStikkNavn').value = '32PE';
+      id('rorStikkNavn').dispatchEvent(new Event('input', { bubbles: true }));
+      this.sjekk('  et navn som finnes, har sin dimensjon – den kan ikke endres her',
+        id('rorStikkDim').value === '32' && id('rorStikkDim').disabled, id('rorStikkDim').value);
+      id('rorStikkOk').click();
+      const nyeFoer = r().retting.nye.length;
+      await mus(70, -40);
+      this.sjekk('  ingen punkt settes inn på 90PE – stikket går fra punktet', r().retting.nye.length === nyeFoer + 1
+        && RorUI._stikk && !r().retting.nye.some(q => q.id === RorUI._stikk.kobling));
+      await mus(25, -20);                     // enden av 40PE
+      await this.ventPaBeregning(30000);
+      this.sjekk('et klikk på et annet rør avslutter stikket der', !RorUI._stikk);
+      const st2 = stikkrør('32PE').find(l => l.punkter.some(p => Math.abs(p.n - o.y + 40) < 0.01));
+      this.sjekk('  og stikket går fra 90PE til 40PE', !!st2 && Math.abs(st2.lengde - 40 - Math.hypot(45, 20)) < 0.1,
+        st2 && st2.lengde.toFixed(2));
+
+      // 3. avbryt, og Rediger
+      await mus(85, -0.1);
+      id('rorStikkAvbryt').click();
+      this.sjekk('Avbryt i dialogen lar alt stå', id('dialog').classList.contains('skjult') && !RorUI._stikk);
+      await mus(150, 40);
+      this.sjekk('et klikk langt fra rørene sier fra i kartet', /Klikk på et rør/.test(varsel.textContent), varsel.textContent);
+      Kart.settModus('rediger');
+      this.sjekk('Rediger slår av modusen', !id('verktoyRorStikk').classList.contains('aktiv') && !RorUI._stikk);
+    } finally {
+      const d = id('dialog');
+      if (d && !d.classList.contains('skjult')) id('dialogLukk').click();
+      Kart.settModus('rediger');
+      await this._rorTilbake(foer);
+    }
+  },
+
   /** «Endre rør»: dra et målt punkt, sett inn et nytt, forleng et rør – og angre. */
   async rorEndre() {
     const foer = JSON.stringify(App.P);
@@ -13774,6 +13902,91 @@ ${rader.join('\n')}
       this.sjekk('og ikke på 180 PE en meter unna', Rorprofil.dataFor(App, App.resultat, B).objekter.length === 0);
       this.sjekk('velgeren følger valget', /90PE/.test(document.getElementById('ror_velg').selectedOptions[0].textContent));
     } finally {
+      await this._rorTilbake(foer);
+    }
+  },
+
+  /**
+   * PROFILEN OG KARTET HENGER SAMMEN. Man ser noe i profilen – lite
+   * overdekning, et lavbrekk – og må finne stedet i kartet. Pekeren i
+   * profilen viser stedet i kartet, et klikk flytter kartet dit, og ◀ ▶ og
+   * velgeren viser røret som velges.
+   */
+  async rorProfilKart() {
+    const foer = JSON.stringify(App.P);
+    const id = x => document.getElementById(x);
+    try {
+      App.P = App.nyttProsjekt();
+      await RorUI.importerTekst(this._rorXml(), 'asbuilts_Prove.xml', {}, { sone: 32, maal: 'nytt' });
+      await this.ventPaBeregning(30000);
+      // importen zoomer til rørene med en animasjon – den må være ferdig før vi flytter kartet selv
+      await this.vent(400);
+      const res = App.resultat;
+      const A = res.linjer.find(x => x.kode === '90PE' && x.lengde > 150);
+      // et annet sted i kartet først, så det synes at det flyttes
+      Kart.kart.setView(L.latLng(59.9, 10.7), 12, { animate: false });
+      const v = id('ror_velg');
+      v.value = A.id;
+      v.dispatchEvent(new Event('change', { bubbles: true }));
+      await this.vent(300);
+      const ll = res.linjer.find(x => x.id === A.id).xy.map(q => { const g = Geo.fraUtm(q.x, q.y, res.sone); return L.latLng(g.lat, g.lon); });
+      const b = Kart.kart.getBounds();
+      this.sjekk('velgeren viser hele røret i kartet', ll.every(p => b.contains(p)) && Kart.kart.getZoom() >= 15,
+        `zoom ${Kart.kart.getZoom()}, ${ll.filter(p => b.contains(p)).length}/${ll.length} punkt i bildet`);
+      Kart.kart.setView(L.latLng(59.9, 10.7), 12, { animate: false });
+      id('ror_neste').click();
+      await this.vent(300);
+      const valgt = res.linjer.find(x => x.id === RorUI.valgt);
+      const vb = Kart.kart.getBounds();
+      const vll = valgt.xy.map(q => { const g = Geo.fraUtm(q.x, q.y, res.sone); return L.latLng(g.lat, g.lon); });
+      this.sjekk('▶ viser det neste røret i kartet', vll.every(p => vb.contains(p)), valgt.kode);
+      // tilbake til A, og zoomet litt ut så hele røret står
+      v.value = A.id;
+      v.dispatchEvent(new Event('change', { bubbles: true }));
+      await this.vent(300);
+      const zoomFoer = Kart.kart.getZoom(), midtFoer = Kart.kart.getCenter();
+      // et klikk på røret i kartet velger det – men flytter ikke kartet
+      RorUI.velgLinje(res.linjer.find(x => x.kode === '180 PE').id);
+      await this.vent(200);
+      this.sjekk('et rør valgt i kartet flytter ikke kartet', Kart.kart.getZoom() === zoomFoer
+        && Kart.kart.distance(Kart.kart.getCenter(), midtFoer) < 0.5);
+      RorUI.velgLinje(A.id);
+      await this.vent(200);
+
+      const l = Rorprofil.lerret, r = l.getBoundingClientRect();
+      const sk = Rorprofil._skala;
+      // pekeren midt på røret: 100 m inn
+      const L0 = res.profiler.get(A.id).lengde;
+      const px = sk.X(L0 / 2);
+      l.dispatchEvent(new MouseEvent('mousemove', { clientX: r.left + px, clientY: r.top + r.height / 2 }));
+      await this.vent(50);
+      const m = Kart.lag.profilSted;
+      const pa = !!m && Kart.kart.hasLayer(m);
+      this.sjekk('pekeren i profilen viser stedet i kartet', pa);
+      // stedet 100 m inn på røret: x = 100 i prøvedataene (røret går fra x 0 til 200 langs y 0)
+      const o = Geo.tilUtm(58.1412, 7.0705, 32);
+      if (pa) {
+        const u = Geo.tilUtm(m.getLatLng().lat, m.getLatLng().lng, 32);
+        this.sjekk('  på riktig sted langs røret', Math.abs(u.y - o.y) < 0.5 && Math.abs(Math.abs(u.x - o.x) - L0 / 2) < 1.5,
+          `x ${(u.x - o.x).toFixed(2)}, y ${(u.y - o.y).toFixed(2)}, ventet x ${(L0 / 2).toFixed(1)}`);
+      }
+      l.dispatchEvent(new MouseEvent('mouseleave', {}));
+      this.sjekk('  og forsvinner når pekeren går ut av profilen', !Kart.kart.hasLayer(Kart.lag.profilSted));
+      this.sjekk('etiketten sier at et klikk viser stedet i kartet', /klikk.*kartet/i.test(id('rorEtikett').textContent),
+        id('rorEtikett').textContent);
+
+      // et klikk i profilen flytter kartet dit
+      Kart.kart.setView(L.latLng(59.9, 10.7), 12, { animate: false });
+      const pxK = sk.X(L0 / 4);
+      for (const type of ['mousemove', 'mousedown', 'mouseup', 'click']) {
+        l.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: r.left + pxK, clientY: r.top + 4, button: 0 }));
+      }
+      await this.vent(400);
+      const c = Geo.tilUtm(Kart.kart.getCenter().lat, Kart.kart.getCenter().lng, 32);
+      this.sjekk('et klikk i profilen flytter kartet til stedet', Math.abs(c.y - o.y) < 1 && Math.abs(Math.abs(c.x - o.x) - L0 / 4) < 2
+        && Kart.kart.getZoom() >= 19, `x ${(c.x - o.x).toFixed(1)}, y ${(c.y - o.y).toFixed(1)}, zoom ${Kart.kart.getZoom()}`);
+    } finally {
+      if (Kart.lag.profilSted) Kart.kart.removeLayer(Kart.lag.profilSted);
       await this._rorTilbake(foer);
     }
   },

@@ -1800,24 +1800,136 @@ const Ror = (() => {
     }
     r.navn = navn;
     if (ny && endret && !(ror.koder && ror.koder[ny])) {
-      ror.koder = ror.koder || {};
-      const gammel = fra !== null ? ror.koder[kanonisk(ror, fra)] || ror.koder[fra] : null;
-      if (!gammel) ror.koder = koderFra([{ kode: ny }], ror.koder);
-      else {
-        const t = tolkKode(ny);
-        const k = Object.assign({}, gammel, { variant: t.variant, vis: true });
-        if (t.system && t.system !== gammel.system) { k.system = t.system; k.farge = t.system; }
-        if (t.dim) k.dim = t.dim;
-        if (t.materiale) k.materiale = t.materiale;
-        if (t.form === 'linje') k.form = 'linje';
-        // sier det nye navnet hva punktet er («kum»), er det typen i eksporten
-        if (punkttype(ny)) k.punkttype = punkttype(ny);
-        ror.koder[ny] = k;
-      }
+      _nyKode(ror, ny, fra);
       if (fra !== null && kanonisk(ror, fra) !== ny) ikkeSamme(ror, kanonisk(ror, fra), ny);
     }
     brukRetting(ror);
     return endret;
+  }
+
+  /**
+   * En rad i kodetabellen for et NYTT navn `ny`, laget av raden til koden
+   * `fra` (rør, dimensjon, farge) og rettet med det navnet selv sier – se
+   * `giNavn`. Uten `fra`, eller når den ikke står i tabellen, er det navnet
+   * alene som sier hva det er.
+   */
+  function _nyKode(ror, ny, fra) {
+    ror.koder = ror.koder || {};
+    const gammel = fra != null ? ror.koder[kanonisk(ror, fra)] || ror.koder[fra] : null;
+    if (!gammel) { ror.koder = koderFra([{ kode: ny }], ror.koder); return ror.koder[ny]; }
+    const t = tolkKode(ny);
+    const k = Object.assign({}, gammel, { variant: t.variant, vis: true });
+    if (t.system && t.system !== gammel.system) { k.system = t.system; k.farge = t.system; }
+    if (t.dim) k.dim = t.dim;
+    if (t.materiale) k.materiale = t.materiale;
+    if (t.form === 'linje') k.form = 'linje';
+    // sier det nye navnet hva punktet er («kum»), er det typen i eksporten
+    if (punkttype(ny)) k.punkttype = punkttype(ny);
+    ror.koder[ny] = k;
+    return k;
+  }
+
+  /**
+   * «STIKKLEDNING»: et nytt rør som går ut fra et rør som finnes – med sitt
+   * eget navn og sin egen dimensjon. Et stikk på 32 fra en vannledning på 110,
+   * eller en ny ledning av en annen type som tar av fra en kum.
+   *
+   * `stikk` er det brukeren holder på med, og fylles inn her:
+   *   { kode, dim?, fra: {id} | {paaStrekk:[a,b], o, n} }
+   * `fra` er der stikket går ut: et punkt som finnes, eller et sted på en
+   * strek. Ved det første punktet settes det da inn et punkt på hovedrøret
+   * (som «Endre rør» gjør), med hovedrørets navn, så hovedrøret står helt.
+   * `stikk.kobling` blir id-en der det går ut, `stikk.punkter` stikkets egne.
+   *
+   * HØYDEN er den hovedrøret har der stikket går ut – på alle punktene.
+   * Ingenting regnes ut av terrenget: brukeren retter høydene etterpå med
+   * «Endre punkt» eller «Hev/senk hele biten». Se [[knapper-ikke-automatikk]].
+   *
+   * Alt er vanlige rettinger: punktene står i `retting.nye`, og hvert punkt
+   * kobles til det forrige (`retting.koble`) – også over maks avstand. Det
+   * første kobles til hovedrøret med stikket først, så det er stikket som
+   * forlenges dit og hovedrøret som står (se «ULIKE KODER» i `byggLinjer`).
+   *
+   * Et nytt navn får en rad i kodetabellen som ledning, laget av hovedrørets
+   * rad og det navnet sier («vann 32» → vann, 32 mm); `dim` (mm) vinner over
+   * navnet. Et navn som finnes, beholder sin rad. Stikket og hovedrøret
+   * huskes som «ikke samme rør», så forslaget om å slå dem sammen ikke kommer.
+   *
+   * Kall én gang per punkt. Ingenting endres før alt er sjekket.
+   * @returns {{id:string}|{feil:string}}
+   */
+  function leggTilStikk(ror, stikk, o, n) {
+    if (!ror || !Array.isArray(ror.punkter) || !stikk) return { feil: 'Ingen røranlegg' };
+    if (![o, n].every(Number.isFinite)) return { feil: 'Punktet må ha et sted' };
+    const r = ror.retting || (ror.retting = nyRetting());
+    if (!r.nye) r.nye = [];
+    if (!r.koble) r.koble = [];
+    const nr = () => ror.punkter.concat(r.nye).reduce((m, p) => Math.max(m, Number.isFinite(p.nr) ? p.nr : 0), 0) + 1;
+    if (!stikk.kobling) {
+      const kode = String(stikk.kode == null ? '' : stikk.kode).trim();
+      if (!kode) return { feil: 'Stikket må ha et navn – for eksempel «vann 32»' };
+      ror.koder = ror.koder || {};
+      const finnes = ror.koder[kanonisk(ror, kode)] || ror.koder[kode];
+      if (finnes && finnes.form !== 'linje') return { feil: `«${kode}» er et punkt i kodetabellen – velg et rørnavn` };
+      const fra = stikk.fra || {};
+      let hoved = null, z, inn = null;
+      if (fra.id != null) {
+        hoved = ror.punkter.find(p => p.id === fra.id);
+        if (!hoved) return { feil: 'Punktet stikket skulle gå ut fra, finnes ikke' };
+        z = hoved.z;
+      } else {
+        const [ia, ib] = fra.paaStrekk || [];
+        const a = ror.punkter.find(p => p.id === ia), b = ror.punkter.find(p => p.id === ib);
+        if (!a || !b || ![fra.o, fra.n].every(Number.isFinite)) return { feil: 'Stedet stikket skulle gå ut fra, finnes ikke' };
+        const dx = b.o - a.o, dy = b.n - a.n, L2 = dx * dx + dy * dy;
+        const s = L2 > 0 ? Math.max(0, Math.min(1, ((fra.o - a.o) * dx + (fra.n - a.n) * dy) / L2)) : 0.5;
+        z = a.z + s * (b.z - a.z);
+        hoved = a;
+        inn = { id: nyPunktId(ror), nr: (a.nr + b.nr) / 2, kode: a.kode, o: +(a.o + s * dx).toFixed(3), n: +(a.n + s * dy).toFixed(3),
+          z: +z.toFixed(3), paaStrekk: [a.id, b.id] };
+      }
+      if (!Number.isFinite(z)) return { feil: 'Røret har ingen høyde der stikket går ut' };
+      // alt er sjekket – nå endres anlegget
+      const hovedkode = kanonisk(ror, hoved.kode);
+      if (!finnes) {
+        const k = _nyKode(ror, kode, hoved.kode);
+        k.form = 'linje';
+        if (k.farge === 'punkt') k.farge = k.system || 'annet';
+      }
+      const dim = dimensjon(stikk.dim);
+      if (!finnes && dim) ror.koder[kode].dim = dim;
+      if (kanonisk(ror, kode) !== hovedkode) ikkeSamme(ror, hovedkode, kanonisk(ror, kode));
+      if (inn) r.nye.push(inn);
+      stikk.kode = kode;
+      stikk.kobling = inn ? inn.id : hoved.id;
+      stikk.z = +z.toFixed(3);
+      stikk.punkter = [];
+    }
+    const id = nyPunktId(ror);
+    r.nye.push({ id, nr: nr(), kode: stikk.kode, o: +o.toFixed(3), n: +n.toFixed(3), z: stikk.z });
+    const forrige = stikk.punkter.length ? stikk.punkter[stikk.punkter.length - 1] : null;
+    // stikket først: det er stikket som forlenges til hovedrøret, ikke omvendt
+    r.koble.push(forrige ? [forrige, id] : [id, stikk.kobling]);
+    stikk.punkter.push(id);
+    brukRetting(ror);
+    return { id };
+  }
+
+  /**
+   * Avslutter et stikk i et punkt som finnes – en kum, eller et punkt på et
+   * annet rør: det siste punktet kobles dit. Gir false når stikket ikke har
+   * noe punkt ennå, eller punktet ikke finnes.
+   */
+  function avsluttStikk(ror, stikk, tilId) {
+    if (!ror || !stikk || !stikk.punkter || !stikk.punkter.length) return false;
+    if (!(ror.punkter || []).some(p => p.id === tilId)) return false;
+    const siste = stikk.punkter[stikk.punkter.length - 1];
+    if (siste === tilId) return false;
+    const r = ror.retting || (ror.retting = nyRetting());
+    if (!r.koble) r.koble = [];
+    r.koble.push([siste, tilId]);
+    brukRetting(ror);
+    return true;
   }
 
   /**
@@ -2215,7 +2327,7 @@ const Ror = (() => {
     kanonisk, forslagSammen, slaaSammenKoder, skillKode, ikkeSamme,
     lagTilXY, tilLatLon, erUtm, sjekkKoordinater, gjettSone, slaSammen, slaSammenAnlegg, byttPunkter, rensRetting, slaSammenFiler, dimensjon, hoppetOver, kildetekst, navnFraFil,
     korridor, profil, objekterLangs, objekterPaaLinjer, sammendrag, merknader, spenn,
-    nyRor, nyRetting, brukRetting, innmalt, giNavn, leggInnPunkt, flyttTil, settHoyde, hevSenk, rettUt, nyPunktId, StandardRormal, FARGER,
+    nyRor, nyRetting, brukRetting, innmalt, giNavn, leggInnPunkt, leggTilStikk, avsluttStikk, flyttTil, settHoyde, hevSenk, rettUt, nyPunktId, StandardRormal, FARGER,
     PUNKTTYPER, punkttype, punkttypeAv
   };
 })();
