@@ -516,6 +516,13 @@ function klargjor(P) {
       if (!Array.isArray(a.ror.punkter)) a.ror.punkter = [];
       if (!Array.isArray(a.ror.kilder)) a.ror.kilder = [];
       if (!a.ror.koder || typeof a.ror.koder !== 'object') a.ror.koder = {};
+      /* Gemini VA-innstillingene (geminigml.js): et objekt med objekter, ellers
+         ingenting – det som ikke er gyldig, står som «mangler» i dialogen. */
+      const objekt = v => !!v && typeof v === 'object' && !Array.isArray(v);
+      if ('gemini' in a.ror) {
+        if (!objekt(a.ror.gemini)) delete a.ror.gemini;
+        else for (const del of ['prosjekt', 'ledning', 'kum', 'guid']) if (!objekt(a.ror.gemini[del])) delete a.ror.gemini[del];
+      }
       a.ror.retting = Object.assign(R.nyRetting(), a.ror.retting || {});
       for (const k of ['av', 'brudd', 'koble', 'nye']) if (!Array.isArray(a.ror.retting[k])) a.ror.retting[k] = [];
       const fl = a.ror.retting.flytt;

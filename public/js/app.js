@@ -133,8 +133,13 @@ const App = {
        prosjektet, bar angrepostene det gamle navnet: to sekunder etter Ctrl+Z
        skrev autolagringen prosjektet man nettopp hadde slettet, tilbake. */
     const navn = this.P.navn;
+    const forP = this.P;
     this.P = JSON.parse(forrige.tekst);
     this.P.navn = navn;
+    /* HELLER IKKE ID-ENE SOM ER LEVERT TIL GEMINI. Angret man forbi «Lag
+       fila», fikk de samme rørene nye ID-er i neste fil, og kommunen fikk
+       dem to ganger. Se GeminiGml.beholdGuid. */
+    if (typeof GeminiGml !== 'undefined') GeminiGml.beholdGuid(forP, this.P);
     this.visAnleggsvelger();          // angre kan ha byttet hvilket anlegg som er oppe
     /* og om prosjektet er bestemt: angres en rørimport i et nytt prosjekt, er
        det ubestemt igjen, og uten førstevalget sto man uten vei videre */
@@ -2693,6 +2698,7 @@ const App = {
     GroftUI.init(this);
     RorPlanUI.init(this);
     RorkartUI.init(this);
+    GeminiUI.init(this);
     StikkutsnittUI.init(this);
     Rorprofil.init(this);
     Ror3d.init(this);
@@ -6533,6 +6539,9 @@ const App = {
       ? this.P.anlegg.some(a => a.type === 'tomt') : tomt);
     // oversiktskartet tegner alle røranleggene, så det er der når prosjektet har ett
     vis('#knappEksportRorkart', this.P.anlegg.some(a => a.type === 'ror'));
+    /* Gemini VA-fila er for ett innmålt røranlegg – det man står i. Den finnes
+       ikke for hele prosjektet: hvert anlegg har sine egne innstillinger. */
+    vis('#knappEksportGemini', ror && !alle && !!this.P.ror && !this.P.ror.plan);
     /* RAPPORTKNAPPEN LIGGER I TOPPLINJA, BRYTEREN INNE I EKSPORTFANEN.
        En knapp som gjør to forskjellige ting etter en innstilling man ikke ser
        derfra, er en knapp man ikke kan stole på. Derfor sier den selv hva den
@@ -8705,6 +8714,7 @@ const App = {
     id('knappEksportRutenett').onclick = () => this.alleAnlegg()
       ? Rapport.eksporterCsvAlle('rutenett') : Rapport.eksportRutenett();
     id('knappEksportRorkart').onclick = () => RorkartUI.apne();
+    id('knappEksportGemini').onclick = () => GeminiUI.apne();
     id('verktoyRorKart').onclick = () => RorkartUI.apne();
     id('knappKontroller').onclick = () => this.kontrollerHoyder();
 

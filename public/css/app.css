@@ -1188,6 +1188,25 @@ table.rorkoder thead th { font-size: 11px; text-transform: uppercase; letter-spa
 table.rorkoder td.tall { text-align: right; font-variant-numeric: tabular-nums; }
 table.rorkoder .minitall { width: 70px; }
 table.plankoder .minitall { width: 52px; }
+/* «Til Gemini VA»: prosjektfeltene i et rutenett, kodetabellene ruller for seg */
+.geminidel { border: 1px solid var(--kant); border-radius: 8px; margin: 10px 0; padding: 8px 10px; }
+.geminidel legend { font-weight: 600; padding: 0 4px; }
+.geminifelter { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 12px; }
+.geminifelt { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--blekk-svak); }
+.geminifelt input, .geminifelt select { min-height: 32px; }
+.geminirull { overflow-x: auto; position: relative; }
+table.geminitabell { border-collapse: collapse; font-size: 12.5px; white-space: nowrap; }
+table.geminitabell th, table.geminitabell td { padding: 4px 6px; border-bottom: 1px solid var(--kant); text-align: left; }
+table.geminitabell thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--blekk-svak); }
+table.geminitabell td.tall { text-align: right; font-variant-numeric: tabular-nums; }
+table.geminitabell .minitall { width: 72px; }
+table.geminitabell .minitekst { width: 90px; }
+.geminikryss { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; }
+#geminiMangler ul { margin: 4px 0 0 18px; padding: 0; font-size: 12.5px; }
+/* Et forslag lest av koden, ikke lagret ennå – det skal synes at det ikke er valgt. */
+/* Gjennomskinnelig gult, så teksten holder kontrast i både mørk og lys modus. */
+#dialoginnhold .forslag { background-color: rgba(245, 158, 11, 0.2); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.75); }
+.geminiforklaring { padding: 0 4px; border-radius: 3px; }
 /* En tabell som er bredere enn sidepanelet, ruller for seg – ikke hele panelet.
    `relative`: de skjulte etikettene (sr-only) er absolutt plassert, og uten
    den ville de stukket ut av rammen og gitt panelet rullefelt likevel. */

@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/selftest.js && node test/rorprove.js && node test/rornavnprove.js && node test/rorhoydeprove.js && node test/rorstikkprove.js && node test/groftprove.js && node test/rorplanprove.js && node test/roreksportprove.js && node test/roravvikprove.js && node test/traseimportprove.js && node test/stikkrenneprove.js && node test/stikkutsnittprove.js && node test/makinprove.js && node test/trianguleringprove.js && node test/iconprove.js && node test/tegningprove.js && node test/stegprove.js && node test/konfigprove.js && node test/fellessynkprove.js && node test/fellesprosjekterprove.js && node test/fellesbaseprove.js",
+    "test": "node test/selftest.js && node test/rorprove.js && node test/rornavnprove.js && node test/rorhoydeprove.js && node test/rorstikkprove.js && node test/groftprove.js && node test/rorplanprove.js && node test/roreksportprove.js && node test/geminiprove.js && node test/roravvikprove.js && node test/traseimportprove.js && node test/stikkrenneprove.js && node test/stikkutsnittprove.js && node test/makinprove.js && node test/trianguleringprove.js && node test/iconprove.js && node test/tegningprove.js && node test/stegprove.js && node test/konfigprove.js && node test/fellessynkprove.js && node test/fellesprosjekterprove.js && node test/fellesbaseprove.js",
     "test:sql": "node supabase/test/kjor.js"
   },
   "private": true
