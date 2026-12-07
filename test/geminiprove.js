@@ -230,5 +230,37 @@ console.log('\n7. Objekter fra en tidligere fil som ikke er med lenger');
   r.punkter = alle;
 }
 
+console.log('\n8. Det som kan leses av importen');
+{
+  const lag = (kilder, punkter) => Object.assign(Ror.nyRor(), { kilder, punkter: punkter || [] });
+  let f = GeminiGml.fraImporten(lag([{ fil: 'a.xml', program: 'Xsite Manage', dato: '2026-09-01' },
+    { fil: 'b.xml', program: 'Xsite Manage', dato: '2026-09-03T08:00:00' }]));
+  paastand('datoen er den siste målingen, året følger', f.datafangstdato === '2026-09-03' && f.anleggsaar === 2026, JSON.stringify(f));
+  paastand('målt med Xsite: GNSS RTK (96) for både plass og høyde', f.malemetode === '96' && f.malemetodeHoyde === '96');
+  f = GeminiGml.fraImporten(lag([{ program: 'Makin 3D', dato: '' }], [{ tid: '2026-10-02T12:00:00' }, { tid: '2026-10-05 07:00' }]));
+  paastand('uten dato på fila: punktenes tid', f.datafangstdato === '2026-10-05' && f.malemetode === '96', JSON.stringify(f));
+  f = GeminiGml.fraImporten(lag([{ program: 'Xsite Manage', dato: '2026-09-01' }, { program: 'Leica', dato: '2026-09-02' }]));
+  paastand('blandet med et annet instrument: ingen målemetode', !f.malemetode && f.datafangstdato === '2026-09-02', JSON.stringify(f));
+  f = GeminiGml.fraImporten(lag([{ program: '', dato: 'tull' }]));
+  paastand('ingenting å lese: ingenting foreslått', Object.keys(f).length === 0, JSON.stringify(f));
+}
+
+console.log('\n9. Det som huskes til neste prosjekt');
+{
+  const h = GeminiGml.tilHusk(utfylt(), { prosjekt: { eiertype: 'privat', status: 'iBruk' },
+    ledning: { 'gammel 50': { bruk: 'vann' } } });
+  paastand('eier, status, målemetode og stedfesting huskes', h.prosjekt.eiertype === 'kommunal' && h.prosjekt.status === 'iBruk'
+    && h.prosjekt.malemetode === '96' && h.prosjekt.stedfestingsforhold === 'åpenGrøft', JSON.stringify(h.prosjekt));
+  paastand('  men ikke det som hører til prosjektet', !('prosjektnavn' in h.prosjekt) && !('datafangstdato' in h.prosjekt)
+    && !('anleggsaar' in h.prosjekt) && !('eier' in h.prosjekt) && !('noyaktighet' in h.prosjekt));
+  paastand('rørkodene huskes, uten høydereferanse', h.ledning['vann 110'].indreMm === 90 && h.ledning['vann 110'].trykklasse === 'PN16'
+    && !('hoydereferanse' in h.ledning['vann 110']), JSON.stringify(h.ledning['vann 110']));
+  paastand('  og tomme felt huskes ikke', !('nobb' in h.ledning['vann 110']));
+  paastand('kumkodene huskes, uten høydereferanse', h.kum['kum 1000'].kumform === 'rund' && h.kum['kum 1000'].kumbruk.spillvann === true
+    && !('hoydereferanse' in h.kum['kum 1000']));
+  paastand('koder fra før blir liggende', h.ledning['gammel 50'] && h.ledning['gammel 50'].bruk === 'vann');
+  paastand('ødelagt lagring gir ingen feil', !!GeminiGml.tilHusk(utfylt(), 'tull').prosjekt);
+}
+
 console.log(`\n${ok} ok, ${feil} feil`);
 process.exit(feil ? 1 : 0);

@@ -13458,6 +13458,9 @@ ${rader.join('\n')}
     const gammelNed = Rapport.lastNed;
     const filer = [];
     Rapport.lastNed = (navn, innhold) => { filer.push({ navn, innhold: String(innhold) }); };
+    // det dialogen husker fra brukerens egne prosjekter, legges til side og tilbake
+    const SIST = GeminiUI.SIST, sistFoer = localStorage.getItem(SIST);
+    localStorage.removeItem(SIST);
     try {
       /* Angrelista har et tak (60). Etter en lang runde er den full, og da
          blir den ikke lengre av en ny post – telles postene, må den være tom.
@@ -13512,7 +13515,14 @@ ${rader.join('\n')}
         felt(rad('ledning', 'vann 110'), 'ledningsform').value === '' && felt(rad('ledning', 'vann 110'), 'funksjon').value === ''
         && felt(rad('kum', 'kum 1000'), 'kumform').value === '' && felt(rad('kum', 'kum 1000'), 'konstruksjonsmateriale').value === ''
         && innhold.querySelector('[data-del="prosjekt"][data-felt="status"]').value === ''
-        && innhold.querySelector('[data-del="prosjekt"][data-felt="anleggsaar"]').value === '');
+        && innhold.querySelector('[data-del="prosjekt"][data-felt="eiertype"]').value === '');
+      // fila er fra Xsite Manage, datert 2026-09-01 – det står i importen
+      const pfelt = f => innhold.querySelector(`[data-del="prosjekt"][data-felt="${f}"]`);
+      this.sjekk('dato, år og målemetode er lest av importen, og merket',
+        pfelt('datafangstdato').value === '2026-09-01' && pfelt('anleggsaar').value === '2026'
+        && pfelt('malemetode').value === '96' && pfelt('malemetodeHoyde').value === '96'
+        && ['datafangstdato', 'anleggsaar', 'malemetode'].every(f => pfelt(f).classList.contains('forslag')),
+        ['datafangstdato', 'anleggsaar', 'malemetode'].map(f => pfelt(f).value).join(','));
       this.sjekk('  forslagene er merket, det tomme ikke', felt(rad('ledning', 'vann 110'), 'bruk').classList.contains('forslag')
         && felt(rad('ledning', 'vann 110'), 'ytreMm').classList.contains('forslag')
         && !felt(rad('ledning', 'vann 110'), 'hoydereferanse').classList.contains('forslag'));
@@ -13572,6 +13582,10 @@ ${rader.join('\n')}
       this.sjekk('  med én angrepost', App.historikk.bakover.length === poster + 1,
         `${poster} → ${App.historikk.bakover.length}`);
       this.sjekk('  og ingen fil ennå', filer.length === 0);
+      const husket = JSON.parse(localStorage.getItem(SIST) || 'null');
+      this.sjekk('valgene huskes til neste prosjekt, uten høydereferansen', !!husket && husket.prosjekt.eiertype === 'kommunal'
+        && husket.ledning['vann 110'].indreMm === 90 && !('hoydereferanse' in husket.ledning['vann 110'])
+        && !('prosjektnavn' in husket.prosjekt), JSON.stringify(husket).slice(0, 160));
 
       // åpne igjen: det lagrede står der, og «Lag fila» lager fila
       id('knappEksportGemini').click();
@@ -13615,6 +13629,25 @@ ${rader.join('\n')}
       this.sjekk('gjør om tar innstillingene tilbake, med de samme ID-ene', App.P.ror.gemini.prosjekt.eiertype === 'kommunal'
         && JSON.stringify(App.P.ror.gemini.guid) === guid);
 
+      // et nytt anlegg med de samme kodene: det som ble valgt sist, foreslås
+      const lagretNa = App.P.ror.gemini;
+      App.P.ror.gemini = { guid: lagretNa.guid };
+      id('knappEksportGemini').click();
+      await this.vent(50);
+      {
+        const pf2 = f => innhold.querySelector(`[data-del="prosjekt"][data-felt="${f}"]`);
+        const v = rad('ledning', 'vann 110'), k = rad('kum', 'kum 1000');
+        this.sjekk('neste gang foreslås eier, status og rørkodens valg fra sist', pf2('eiertype').value === 'kommunal'
+          && pf2('status').value === 'iBruk' && pf2('eiertype').classList.contains('forslag')
+          && felt(v, 'indreMm').value === '90' && felt(v, 'trykklasse').value === 'PN16' && felt(v, 'indreMm').classList.contains('forslag')
+          && felt(k, 'kumform').value === 'rund' && k.querySelector('[data-kumbruk="spillvann"]').checked,
+          [pf2('eiertype').value, felt(v, 'indreMm').value, felt(k, 'kumform').value].join(','));
+        this.sjekk('  men høydereferansen må velges hver gang', felt(v, 'hoydereferanse').value === '' && felt(k, 'hoydereferanse').value === '');
+      }
+      id('geminiAvbryt').click();
+      await this.vent(50);
+      App.P.ror.gemini = lagretNa;
+
       // Escape lukker uten å lagre
       id('knappEksportGemini').click();
       await this.vent(50);
@@ -13623,6 +13656,7 @@ ${rader.join('\n')}
       this.sjekk('Escape lukker dialogen', id('dialog').classList.contains('skjult'));
     } finally {
       Rapport.lastNed = gammelNed;
+      if (sistFoer === null) localStorage.removeItem(SIST); else localStorage.setItem(SIST, sistFoer);
       if (!id('dialog').classList.contains('skjult')) {
         const a = id('geminiAvbryt');
         if (a) a.click(); else id('dialog').classList.add('skjult');

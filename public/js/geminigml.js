@@ -246,6 +246,65 @@ const GeminiGml = (() => {
     return Object.keys(g).filter(n => !na.has(n)).length;
   }
 
+  /* Maskinstyring som måler med satellitt – GNSS med RTK-korreksjon (kode 96).
+     Leica kan være både GNSS og totalstasjon, og foreslås derfor ikke. */
+  const GNSS_MASKIN = /xsite|makin/i;
+
+  /**
+   * DET SOM KAN LESES AV IMPORTEN – forslag i dialogen, ikke svar. Datoen er
+   * den siste målingen (punktenes tid, ellers filas dato), året følger den,
+   * og målemetoden er GNSS RTK når alle filene kommer fra en GNSS-maskin.
+   */
+  function fraImporten(r) {
+    const ut = {};
+    if (!r) return ut;
+    let siste = '';
+    const dato = v => { const d = /^\d{4}-\d{2}-\d{2}/.exec(String(v || '')); return d && erDato(d[0]) ? d[0] : ''; };
+    for (const p of r.punkter || []) { const d = dato(p && p.tid); if (d > siste) siste = d; }
+    for (const k of r.kilder || []) { const d = dato(k && k.dato); if (d > siste) siste = d; }
+    if (siste) { ut.datafangstdato = siste; ut.anleggsaar = +siste.slice(0, 4); }
+    const prog = (r.kilder || []).map(k => String((k && k.program) || '').trim()).filter(Boolean);
+    if (prog.length && prog.every(p => GNSS_MASKIN.test(p))) { ut.malemetode = '96'; ut.malemetodeHoyde = '96'; }
+    return ut;
+  }
+
+  /* Valg som gjelder brukeren og koden, ikke akkurat dette prosjektet. */
+  const HUSK_PROSJEKT = ['eiertype', 'status', 'malemetode', 'malemetodeHoyde', 'stedfestingsforhold'];
+  const tom = v => v === undefined || v === null || v === '';
+
+  /**
+   * DET SOM HUSKES TIL NESTE PROSJEKT. Eier, status, målemetode og
+   * stedfesting, og innstillingene per rørkode og kumkode – samme kode i et
+   * nytt prosjekt får det brukeren valgte sist som forslag. Høydereferansen
+   * huskes ikke: den gjelder hver innmåling for seg. Navn, dato og år hører
+   * til prosjektet.
+   * @param {object} inn det som ble lagret nå
+   * @param {object} gammel det som var husket fra før
+   */
+  function tilHusk(inn, gammel) {
+    const g = gammel && typeof gammel === 'object' ? gammel : {};
+    const ut = { prosjekt: Object.assign({}, g.prosjekt && typeof g.prosjekt === 'object' ? g.prosjekt : {}),
+      ledning: Object.assign({}, g.ledning && typeof g.ledning === 'object' ? g.ledning : {}),
+      kum: Object.assign({}, g.kum && typeof g.kum === 'object' ? g.kum : {}) };
+    const p = (inn && inn.prosjekt) || {};
+    for (const f of HUSK_PROSJEKT) if (!tom(p[f])) ut.prosjekt[f] = p[f];
+    const koder = (kilde, mal) => {
+      for (const [kode, s] of Object.entries((inn && inn[kilde]) || {})) {
+        if (!s || typeof s !== 'object') continue;
+        const h = {};
+        for (const [f, v] of Object.entries(s)) {
+          if (f === 'hoydereferanse' || tom(v)) continue;
+          if (f === 'kumbruk') { if (Object.values(v || {}).some(b => b === true)) h.kumbruk = Object.assign({}, v); continue; }
+          h[f] = v;
+        }
+        if (Object.keys(h).length) mal[kode] = h;
+      }
+    };
+    koder('ledning', ut.ledning);
+    koder('kum', ut.kum);
+    return ut;
+  }
+
   const x = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
   const mm = v => (Math.round(v * 1000) / 1000).toFixed(3);
@@ -340,7 +399,7 @@ const GeminiGml = (() => {
       + '</gml:FeatureCollection>\n';
   }
 
-  return { NS, EPSG, KODER, TYPE, BRUK_FRA_SYSTEM, innstillinger, ledninger, kummer, utenfor, mangler, sikreGuid, beholdGuid, gml };
+  return { NS, EPSG, KODER, TYPE, BRUK_FRA_SYSTEM, innstillinger, ledninger, kummer, utenfor, mangler, sikreGuid, beholdGuid, fraImporten, tilHusk, gml };
 })();
 
 if (typeof module !== 'undefined') module.exports = GeminiGml;

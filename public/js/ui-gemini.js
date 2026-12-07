@@ -10,6 +10,21 @@
  */
 const GeminiUI = {
   app: null,
+  /** Nøkkelen for det som huskes til neste prosjekt – i nettleseren, på denne maskinen. */
+  SIST: 'massekalk.gemini.sist',
+
+  /** Det som ble valgt sist, eller tomt. Ødelagt lagring er det samme som ingenting. */
+  sist() {
+    try {
+      const v = JSON.parse(localStorage.getItem(this.SIST) || 'null');
+      return v && typeof v === 'object' ? GeminiGml.tilHusk({}, v) : { prosjekt: {}, ledning: {}, kum: {} };
+    } catch (e) { return { prosjekt: {}, ledning: {}, kum: {} }; }
+  },
+
+  /** Husker valgene til neste prosjekt. Går det ikke (privat modus, fullt), gjør det ingenting. */
+  husk(inn) {
+    try { localStorage.setItem(this.SIST, JSON.stringify(GeminiGml.tilHusk(inn, this.sist()))); } catch (e) { /* bare et forslag */ }
+  },
 
   init(app) {
     this.app = app;
@@ -35,11 +50,14 @@ const GeminiUI = {
   /**
    * Det skjemaet starter med: det lagrede, ellers et forslag.
    *
-   * BARE DET SOM KAN LESES AV DATAENE FORESLÅS (spesifikasjonen: ingen verdier
-   * gjettes). Prosjektnavnet, bruken fra systemet, materialet og dimensjonen
-   * fra koden, og at et kumpunkt er en kum. Form, funksjon, kummateriale,
-   * status og år ville vært gjetning – og «Lag fila» lagrer det som står, så
-   * en gjetning ble skrevet i fila som om brukeren hadde valgt den.
+   * BARE DET SOM KAN LESES AV DATAENE, ELLER SOM BRUKEREN VALGTE SIST,
+   * FORESLÅS (spesifikasjonen: ingen verdier gjettes). Prosjektnavnet, bruken
+   * fra systemet, materialet og dimensjonen fra koden, at et kumpunkt er en
+   * kum; dato, år og målemetode fra importen (GeminiGml.fraImporten); og det
+   * brukeren valgte for samme kode i et annet prosjekt (GeminiGml.tilHusk).
+   * Ellers ville form, funksjon, kummateriale og status vært gjetning – og
+   * «Lag fila» lagrer det som står, så en gjetning ble skrevet i fila som om
+   * brukeren hadde valgt den. Høydereferansen foreslås aldri.
    * `foreslatt` er feltene som har et forslag og ikke noe lagret: de merkes.
    */
   forslag() {
@@ -54,20 +72,26 @@ const GeminiUI = {
       }
       return ut;
     };
-    const p = fyll('prosjekt', null, { prosjektnavn: app.P.navn || '' }, g.prosjekt);
+    /* Rekkefølgen: det som er lagret i prosjektet vinner (fyll), så det som
+       står i importen (dato, år, målemetode), så det brukeren valgte sist. */
+    const sist = this.sist();
+    const p = fyll('prosjekt', null, Object.assign({}, sist.prosjekt, GeminiGml.fraImporten(app.P.ror),
+      { prosjektnavn: app.P.navn || '' }), g.prosjekt);
     const MAT = { PVC: 'PVC', PP: 'PP', PE: 'PE', PE100: 'PE100', PE80: 'PE80', PEH: 'PEH', GRP: 'GRP' };
     const L = {}, K = {};
     for (const kode of ledning.keys()) {
       const k = koder[kode] || Ror.tolkKode(kode);
       const mat = String((k && k.materiale) || '').toUpperCase().replace(/\s+/g, '');
-      L[kode] = fyll('ledning', kode, {
+      // det brukeren valgte for samme kode sist, går foran det koden sier
+      L[kode] = fyll('ledning', kode, Object.assign({
         bruk: GeminiGml.BRUK_FRA_SYSTEM[k && k.system] || '', materiale: MAT[mat] || '',
         ytreMm: k && k.dim > 0 ? k.dim : ''
-      }, g.ledning[kode]);
+      }, sist.ledning[kode]), g.ledning[kode]);
     }
     for (const kode of kum.keys()) {
       const k = koder[kode] || Ror.tolkKode(kode);
-      K[kode] = fyll('kum', kode, { kumtype: 'kum', breddeMm: k && k.dim > 0 ? k.dim : '' }, g.kum[kode]);
+      K[kode] = fyll('kum', kode, Object.assign({ kumtype: 'kum', breddeMm: k && k.dim > 0 ? k.dim : '' }, sist.kum[kode]),
+        g.kum[kode]);
     }
     return { prosjekt: p, ledning: L, kum: K, antall: { ledning, kum }, foreslatt };
   },
@@ -139,7 +163,8 @@ const GeminiUI = {
       <tbody>${kummer.map(k => krad(k, f.kum[k])).join('')}</tbody></table></div></fieldset>` : '';
 
     return `<p class="notis">GML etter Norsk Vann «Ledningsdata AsBuilt» 2.2, som Gemini VA leser. Felt med
-      <span class="forslag geminiforklaring">gul ramme</span> er lest av koden og ikke lagret ennå – sjekk dem.
+      <span class="forslag geminiforklaring">gul ramme</span> er forslag – lest av importen og koden, eller det du valgte
+      sist – og ikke lagret ennå. Sjekk dem.
       Resten fyller du inn; høydereferansen er hva høyden i innmålingen er målt på.</p>
       ${prosjekt}${ledningdel}${kumdel}
       <div id="geminiMangler" class="listeboks"></div>
@@ -197,6 +222,7 @@ const GeminiUI = {
   /** Lagrer det som står – med angrepost. GUID-ene blir liggende. */
   lagre(inn) {
     const app = this.app, r = app.P.ror;
+    this.husk(inn);
     const for_ = JSON.stringify({ p: (r.gemini || {}).prosjekt, l: (r.gemini || {}).ledning, k: (r.gemini || {}).kum });
     if (for_ === JSON.stringify({ p: inn.prosjekt, l: inn.ledning, k: inn.kum })) return;
     app.merk('Gemini-innstillinger');
