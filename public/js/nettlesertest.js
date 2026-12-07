@@ -193,7 +193,7 @@ const Nettlesertest = {
           i bakgrunnen og ville rotet i prosjektet under dem som kom etter. */
     /* `bare` er for den som jobber med én ting: `Nettlesertest.kjor(['rorKart'])`
        kjører de prøvene med samme oppsett og opprydding som hele runden. */
-    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'fellesLokalModus', 'fellesInnlogging', 'fellesKonflikt', 'fellesOpplasting', 'fellesUtenNett', 'fellesLagringUnderveis', 'fellesBrukerbytte', 'skyen', 'fellesbufferTelling', 'tegneLinje', 'profilverktoy', 'hoyder',
+    const proever = Array.isArray(bare) && bare.length ? bare : ['hoppTellesForSeg', 'modulene', 'lagring', 'fellesLokalModus', 'fellesInnlogging', 'fellesKonflikt', 'fellesOpplasting', 'fellesUtenNett', 'fellesLagringUnderveis', 'fellesBrukerbytte', 'skyen', 'apningSkjulerStartvalg', 'fellesbufferTelling', 'tegneLinje', 'profilverktoy', 'hoyder',
       'veiklasser', 'tverrprofil', 'grenser', 'eksport', 'linjeredigering',
       'autolagring', 'overskriving', 'tverrsnittAvlesning', 'pdfrapport',
       'pdfavlesning', 'pdfLerret', 'rapport', 'paneler', 'flereAnlegg', 'tverrsnittEnsidig',
@@ -17177,6 +17177,43 @@ ${rader.join('\n')}
       this.sjekk('angre slår knappen på igjen og terrenget følger med',
         App.P.anlegg.find(a => a.type === 'tin').tin.bruk === true && Math.abs(App.terreng.z(x, y) - zFlate) < 1e-9);
     } finally {
+      await this._rorTilbake(foer);
+    }
+  },
+
+  /**
+   * «HVA SKAL DU REGNE PÅ?» FORSVINNER NÅR ET PROSJEKT ÅPNES.
+   * Boksen vises og skjules bare når den tegnes på nytt (App.visAnleggsvalg).
+   * Ved åpning ble den tegnet mens prosjektet ennå sto som «ubestemt», og
+   * flagget ble slettet etterpå – uten at boksen ble tegnet igjen. Et
+   * prosjekt uten noe tegnet ennå (typen valgt, ingenting lagt inn) kom da
+   * opp med startboksen hengende over seg, med «Ny tomt», «Ny veg», «Velg fra
+   * fil» og skylista, selv om prosjektet var åpent.
+   */
+  async apningSkjulerStartvalg() {
+    const foer = JSON.stringify(App.P);
+    const navnFoer = document.getElementById('prosjektnavn').value, aapnetFoer = App._aapnetSom;
+    const navn = 'Massekalk prøve tomt åpning';
+    const boks = document.getElementById('velganlegg');
+    try {
+      App.P = App.nyttProsjekt();
+      App.visAnleggsvalg();
+      this.sjekk('et nytt prosjekt viser startboksen', !boks.classList.contains('skjult'));
+      // valgt som veg, men ingenting tegnet – slik det lagres når man har trykt «Ny veg» og så lagret
+      const d = JSON.parse(JSON.stringify(App.P));
+      delete d.ubestemt;
+      d.navn = navn;
+      await Lager.lagre(navn, d);
+      await App.apne(navn);
+      await this.vent(200);
+      this.sjekk('et åpnet prosjekt uten noe tegnet viser ikke startboksen', boks.classList.contains('skjult'),
+        'ubestemt ' + !!App.P.ubestemt);
+      this.sjekk('  og skylista under den står ikke igjen', document.getElementById('skyliste').classList.contains('skjult'));
+      this.sjekk('  og prosjektet er åpent', App._aapnetSom === navn, String(App._aapnetSom));
+    } finally {
+      try { await Lager.slett(navn); } catch (e) { /* var ikke lagret */ }
+      document.getElementById('prosjektnavn').value = navnFoer;
+      App._aapnetSom = aapnetFoer;
       await this._rorTilbake(foer);
     }
   },

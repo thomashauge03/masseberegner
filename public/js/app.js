@@ -8419,6 +8419,11 @@ const App = {
        null på ett klikk. Kommentaren ved standardverdien sier uttrykkelig at
        flagget skal forsvinne når man åpner en fil; her er det. */
     delete this.P.ubestemt;
+    /* OG BOKSEN MÅ TEGNES PÅ NYTT. Setteren over viste den mens prosjektet
+       ennå sto som ubestemt, og den skjules bare når den tegnes. Et prosjekt
+       uten noe tegnet ennå kom ellers opp med «Ny tomt», «Ny veg», «Velg fra
+       fil» og skylista hengende over seg, selv om prosjektet var åpent. */
+    this.visAnleggsvalg();
     this.P.faktorer = Object.assign({}, StandardFaktorer, d.faktorer || {});
     this.P.fjell = Object.assign({ standarddybde: 0.5, rekkevidde: 60, strekninger: [], punkter: [], soner: [] }, d.fjell || {});
     document.getElementById('prosjektnavn').value = this.P.navn;
