@@ -196,7 +196,7 @@ const App = {
       anlegg: [this.nyttAnlegg('veg', 'Veg', 'a1')],
       standardRadius: 30,
       faktorer: Object.assign({}, StandardFaktorer),
-      fjell: { standarddybde: 0.5, rekkevidde: 60, strekninger: [], punkter: [], soner: [] },
+      fjell: { modus: 'dybde', standarddybde: 0.5, standardkote: null, rekkevidde: 60, strekninger: [], punkter: [], soner: [] },
       tverrfall: [],            // egne fall per profil, satt i tverrprofilet
       profilAvstand: 5,
       bakkekorreksjon: true,
@@ -2839,8 +2839,11 @@ const App = {
       .map(a => [a.id, a.tin.punkter.length, (a.tin.utelatt || []).join(','), a.tin.makskant]
         // klikkede trekanter bare når det finnes noen, så eldre lagrede tall står seg
         .concat((a.tin.med || []).length || (a.tin.uten || []).length ? [(a.tin.med || []).join(','), (a.tin.uten || []).join(',')] : []));
+    // fjellkoten bare når den er satt, så eldre lagrede tall står seg
+    const aktiv = this.aktivFjellkote();
+    const kote = aktiv !== null ? [['kote', aktiv]] : [];
     return JSON.stringify([f, fj.standarddybde, (fj.punkter || []).length,
-      (fj.strekninger || []).length, !!this.P.bakkekorreksjon].concat(tin.length ? [tin] : []));
+      (fj.strekninger || []).length, !!this.P.bakkekorreksjon].concat(tin.length ? [tin] : [], kote));
   },
 
   /**
@@ -3557,15 +3560,41 @@ const App = {
     const f = this.P.fjell || {};
     return new Fjellmodell({
       standarddybde: f.standarddybde,
+      standardkote: this.aktivFjellkote(),
+      terrengZ: this.dtmHoyde(),
       rekkevidde: f.rekkevidde,
       strekninger: f.strekninger,
       soner: f.soner,
       tillegg: this.tinTillegg(),
       punkter: (f.punkter || []).map(p => {
         const u = Geo.tilUtm(p.lat, p.lon, this.sone);
-        return { x: u.x, y: u.y, dybde: p.dybde };
+        return { x: u.x, y: u.y, dybde: p.dybde, kote: p.kote };
       })
     });
+  },
+
+  /**
+   * Bakken i DTM1 (uten innmålt terreng), som fjellkotene regnes om til dybde
+   * mot. Dybdene måles fra DTM1, og `tinTillegg` flytter dem opp der det er
+   * fylt siden – en kote må derfor regnes mot samme bakke. Null uten terreng.
+   */
+  dtmHoyde() {
+    const t = this.terreng;
+    if (!t) return null;
+    return (x, y) => (typeof t.zDtm === 'function' ? t.zDtm(x, y) : t.z(x, y));
+  },
+
+  /**
+   * Dybden til en fjellkote der punktet står, mot DTM1. Null når terrenget
+   * ikke er lastet der. Brukes når en kote skrives inn, så dybden som står i
+   * lista og fila stemmer med det modellen regner.
+   */
+  dybdeForKote(lat, lon, kote) {
+    const z = this.dtmHoyde();
+    if (!z || !Number.isFinite(kote)) return null;
+    const u = Geo.tilUtm(lat, lon, this.sone);
+    const h = z(u.x, u.y);
+    return Number.isFinite(h) ? Math.max(0, +(h - kote).toFixed(2)) : null;
   },
 
   beregn() {
@@ -3782,14 +3811,18 @@ const App = {
 
   regnUsikkerhet() {
     if (!this.linje || !this.terreng || !this.vprofil) return null;
+    // dypere fjell er en lavere kote
+    const kote = (k, tillegg) => (Number.isFinite(k) ? k - tillegg : undefined);
     const lagFjell = tillegg => new Fjellmodell({
       standarddybde: Math.max(0, this.P.fjell.standarddybde + tillegg),
+      standardkote: kote(this.aktivFjellkote(), tillegg),
+      terrengZ: this.dtmHoyde(),
       rekkevidde: this.P.fjell.rekkevidde,
       strekninger: (this.P.fjell.strekninger || []).map(s => ({ fra: s.fra, til: s.til, dybde: Math.max(0, s.dybde + tillegg) })),
       tillegg: this.tinTillegg(),
       punkter: this.P.fjell.punkter.map(p => {
         const u = Geo.tilUtm(p.lat, p.lon, this.sone);
-        return { x: u.x, y: u.y, dybde: Math.max(0, p.dybde + tillegg) };
+        return { x: u.x, y: u.y, dybde: Math.max(0, p.dybde + tillegg), kote: kote(p.kote, tillegg) };
       })
     });
     /* Samme oppløsning som hovedberegningen. Med grovere innstillinger her
@@ -6456,9 +6489,16 @@ const App = {
     sett('f_losmasseIFylling', f.losmasseIFylling);
     sett('f_brukbarLosmasse', f.brukbarLosmasse);
     sett('g_standarddybde', g.standarddybde);
+    sett('g_standardkote', Number.isFinite(g.standardkote) ? g.standardkote : '');
+    sett('g_fjellmodus', g.modus === 'kote' ? 'kote' : 'dybde');
+    this.visFjellmodus();
     sett('g_rekkevidde', g.rekkevidde);
     this.visStrekninger();
     this.visSonderinger();
+    /* Merkene i kartet følger grunnforholdene. En tomt tegnes ellers uten
+       Kart.tegn() når den åpnes, og da kom ikke fjellpunktene fram før noe ble
+       endret. I rør tegnes de ikke. */
+    if (typeof Kart !== 'undefined' && Kart.kart && !this.erRor() && !this.erTin()) Kart.tegnFjellpunkter();
     this.plasserTilSkjema();
     this.stikkrennerTilSkjema();
   },
@@ -7059,6 +7099,8 @@ const App = {
       f.losmasseIFylling = tall('f_losmasseIFylling');
       f.brukbarLosmasse = tall('f_brukbarLosmasse');
       g.standarddybde = tall('g_standarddybde');
+      g.standardkote = this.skjemaKote();
+      g.modus = this.skjemaFjellmodus();
       g.rekkevidde = tall('g_rekkevidde');
       return;
     }
@@ -7108,7 +7150,49 @@ const App = {
     f.losmasseIFylling = tall('f_losmasseIFylling');
     f.brukbarLosmasse = tall('f_brukbarLosmasse');
     g.standarddybde = tall('g_standarddybde');
+    g.standardkote = this.skjemaKote();
+    g.modus = this.skjemaFjellmodus();
     g.rekkevidde = tall('g_rekkevidde');
+  },
+
+  /**
+   * Fjellet i bakgrunnen: «dybde» under terrenget eller en fast «kote». Begge
+   * verdiene lagres, så man kan bytte fram og tilbake uten å miste den andre.
+   */
+  skjemaFjellmodus() {
+    const felt = document.getElementById('g_fjellmodus');
+    const v = felt ? felt.value : this.P.fjell.modus;
+    return v === 'kote' ? 'kote' : 'dybde';
+  },
+
+  /** Koten som gjelder nå, eller null når fjellet følger dybden. */
+  aktivFjellkote() {
+    const f = this.P && this.P.fjell;
+    return f && f.modus === 'kote' && Number.isFinite(f.standardkote) ? f.standardkote : null;
+  },
+
+  /** Viser feltet for valget som gjelder, og skjuler det andre. */
+  visFjellmodus() {
+    const kote = (document.getElementById('g_fjellmodus') || {}).value === 'kote';
+    const d = document.getElementById('g_rad_dybde'), k = document.getElementById('g_rad_kote');
+    if (d) d.classList.toggle('skjult', kote);
+    if (k) k.classList.toggle('skjult', !kote);
+  },
+
+  /**
+   * Fjellkoten fra Grunnforhold. Et tomt felt blir null, ikke 0: kote 0 er
+   * havnivå, og det ville gjort hver meter over havet til løsmasse.
+   */
+  skjemaKote() {
+    const felt = document.getElementById('g_standardkote');
+    if (!felt) return Number.isFinite(this.P.fjell.standardkote) ? this.P.fjell.standardkote : null;
+    const tekst = String(felt.value).trim().replace(',', '.');
+    if (tekst === '') return null;
+    const v = parseFloat(tekst);
+    if (Number.isFinite(v)) return v;
+    const gammel = this.P.fjell.standardkote;
+    felt.value = Number.isFinite(gammel) ? gammel : '';
+    return Number.isFinite(gammel) ? gammel : null;
   },
 
   visStrekninger() {
@@ -7519,7 +7603,11 @@ const App = {
         const pr = this.linje.projiser(u.x, u.y);
         prof = `prof ${pr.s.toFixed(0)}, avvik ${pr.avvik.toFixed(1)} m`;
       }
-      return `<div class="rad"><span>${o.dybde.toFixed(1)} m &nbsp;<small>${prof}</small></span><button data-i="${i}">×</button></div>`;
+      /* Et punkt med kote viser koten først – det er den brukeren skrev inn –
+         og dybden den gir her, mot DTM1. */
+      const dybde = Number.isFinite(o.dybde) ? `${o.dybde.toFixed(1)} m` : '–';
+      const tekst = Number.isFinite(o.kote) ? `kote ${o.kote.toFixed(2)} &nbsp;<small>(${dybde} ned)</small>` : dybde;
+      return `<div class="rad"><span>${tekst} &nbsp;<small>${prof}</small></span><button data-i="${i}">×</button></div>`;
     }).join('');
     boks.querySelectorAll('button').forEach(b => {
       b.onclick = () => { this.P.fjell.punkter.splice(+b.dataset.i, 1); this.grunnEndret(); };
@@ -8434,7 +8522,9 @@ const App = {
        fil» og skylista hengende over seg, selv om prosjektet var åpent. */
     this.visAnleggsvalg();
     this.P.faktorer = Object.assign({}, StandardFaktorer, d.faktorer || {});
-    this.P.fjell = Object.assign({ standarddybde: 0.5, rekkevidde: 60, strekninger: [], punkter: [], soner: [] }, d.fjell || {});
+    this.P.fjell = Object.assign({ modus: 'dybde', standarddybde: 0.5, standardkote: null, rekkevidde: 60, strekninger: [], punkter: [], soner: [] }, d.fjell || {});
+    if (!Number.isFinite(this.P.fjell.standardkote)) this.P.fjell.standardkote = null;
+    if (this.P.fjell.modus !== 'kote') this.P.fjell.modus = 'dybde';
     document.getElementById('prosjektnavn').value = this.P.navn;
     document.getElementById('dialog').classList.add('skjult');
     this.visAnleggsvelger();
@@ -8607,13 +8697,25 @@ const App = {
     };
 
     // Alle malfeltene
-    document.querySelectorAll('#fane-mal input, #fane-mal select, #fane-grunn input').forEach(el => {
+    document.querySelectorAll('#fane-mal input, #fane-mal select, #fane-grunn input, #fane-grunn select').forEach(el => {
       if (el.closest('.minitabell')) return;
       el.addEventListener('change', () => {
         /* Malen kan angres – her kunne den ikke det. Veiklassen har sin egen
            (velgVeiklasse), og to angreposter for ett valg er én for mye. */
         if (el.id !== 'm_veiklasse') this.merk('endret malen');
         this.skjemaTilMal();
+        if (el.id === 'g_fjellmodus' || el.id === 'g_standardkote') {
+          this.visFjellmodus();
+          this.visSonderinger();
+          const k = this.aktivFjellkote();
+          if (el.id === 'g_fjellmodus' && this.P.fjell.modus === 'kote' && k === null) {
+            this.status('Skriv inn koten fjellet ligger på – til da gjelder dybden.');
+          } else if (k !== null) {
+            this.status(`Fjellet ligger på kote ${Rapport.tall(k, 2)}: alt over er løsmasse, alt under er fjell.`);
+          } else {
+            this.status(`Fjellet ligger ${Rapport.tall(this.P.fjell.standarddybde, 2)} m under terrenget der ingen fjellpunkter gjelder.`);
+          }
+        }
         // bredden brukeren skrev, gjelder når en veiklasse som krever mindre velges – se malFraVeiklasse
         if (el.id === 'm_vegbredde' && !this.erRor() && !this.erTomt()
             && Number.isFinite(this.P.mal.vegbredde)) this.P.mal.vegbreddeBestilt = this.P.mal.vegbredde;

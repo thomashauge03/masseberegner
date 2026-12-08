@@ -189,6 +189,10 @@ class Fjellmodell {
    *   strekninger    [{fra, til, dybde}] langs profilnummer
    *   punkter        [{x, y, dybde}] fra sondering, prøvegrop eller fjellsyning
    *   rekkevidde     hvor langt en observasjon far virke (meter)
+   *   standardkote   fjellet på en fast kote (moh) i stedet for standarddybden, null = av
+   *   terrengZ       (x, y) -> bakken i DTM1, som kotene regnes om til dybde mot
+   *
+   * Et punkt kan ha `kote` i stedet for `dybde`: berget er funnet på den høyden.
    */
   constructor(o = {}) {
     /* Bare et felt som ikke er oppgitt i det hele tatt far standardverdien.
@@ -198,8 +202,26 @@ class Fjellmodell {
        tallet han skrev inn ikke ble brukt. */
     this.standarddybde = o.standarddybde === undefined ? 0.5 : o.standarddybde;
     this.strekninger = o.strekninger || [];
-    this.punkter = o.punkter || [];
     this.rekkevidde = o.rekkevidde || 60;
+    /* FJELLET PÅ EN KOTE, IKKE EN DYBDE.
+       Mange tomter er sprengt ut før og fylt opp igjen: berget ligger flatt på
+       en kjent kote, og løsmassene over er like tykke som terrenget er høyt.
+       Med bare en dybde måtte det et punkt hver annen meter til for å si det.
+       Kotene regnes mot DTM1 – samme bakke dybdene ellers måles fra (se
+       `tillegg`). Uten terreng kan en kote ikke regnes om, og da gjelder
+       dybden. Uten standardkote er modellen nøyaktig som før. */
+    this.terrengZ = typeof o.terrengZ === 'function' ? o.terrengZ : null;
+    this.standardkote = Number.isFinite(o.standardkote) ? o.standardkote : null;
+    /* Hvert punkt får også `fjellkote`: høyden berget er funnet på. Står
+       grunnforholdene på kote, er det kotene som veies sammen, så fjellet
+       ligger flatt mellom punkter som sier det samme – se `_dybde`. */
+    this.punkter = (o.punkter || []).map(p => {
+      if (!p || !this.terrengZ) return p;
+      const z = this.terrengZ(p.x, p.y);
+      if (!Number.isFinite(z)) return p;
+      if (Number.isFinite(p.kote)) return Object.assign({}, p, { dybde: Math.max(0, z - p.kote), fjellkote: p.kote });
+      return Number.isFinite(p.dybde) ? Object.assign({}, p, { fjellkote: z - p.dybde }) : p;
+    });
     /* MASSE SOM ER KJØRT PÅ SIDEN KARTVERKET SKANNET, ER IKKE BERG.
        Dybdene over gjelder fra bakken slik DTM1 viser den. Brukes et innmålt
        terreng (Triangulering), ligger bakken høyere der det er fylt – og uten
@@ -237,6 +259,8 @@ class Fjellmodell {
   }
 
   _dybde(x, y, s) {
+    const zHer = this._koteHer(x, y, s);
+    if (zHer !== null) return this._dybdeFraKoter(x, y, zHer);
     const bakgrunn = this._bakgrunn(s);
     if (this.punkter.length) {
       const R = this.rekkevidde;
@@ -264,6 +288,46 @@ class Fjellmodell {
       if (s >= st.fra && s <= st.til) return st.dybde;
     }
     return this.standarddybde;
+  }
+
+  /**
+   * Terrenget her når fjellet skal regnes som en kote, ellers null: koten er
+   * ikke satt, terrenget mangler her, eller en strekning med kjent dybde
+   * gjelder (den er det brukeren har sagt om akkurat den strekningen).
+   */
+  _koteHer(x, y, s) {
+    if (this.standardkote === null || !this.terrengZ || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    for (const st of this.strekninger) {
+      if (s >= st.fra && s <= st.til) return null;
+    }
+    const z = this.terrengZ(x, y);
+    return Number.isFinite(z) ? z : null;
+  }
+
+  /**
+   * Som `_dybde`, men med koter: standardkoten er bakgrunnen, og hvert punkt
+   * er høyden berget ble funnet på. Vektene er de samme. Med dybder ville et
+   * punkt i en skråning fått berget til å følge terrenget rundt seg, selv om
+   * det sa nøyaktig det samme som koten.
+   */
+  _dybdeFraKoter(x, y, zHer) {
+    const bakgrunn = this.standardkote;
+    const R = this.rekkevidde;
+    let sumV = 0, sumW = 0;
+    for (const p of this.punkter) {
+      // et punkt uten terreng under seg har bare dybden – den regnes herfra
+      const k = Number.isFinite(p.fjellkote) ? p.fjellkote : zHer - p.dybde;
+      if (!Number.isFinite(k)) continue;
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d >= R) continue;
+      if (d < 0.05) return Math.max(0, zHer - k);
+      const t = 1 - d / R;
+      const w = t * t / (d * d);
+      sumV += w * k; sumW += w;
+    }
+    if (sumW <= 0) return Math.max(0, zHer - bakgrunn);
+    const w0 = FJELL_BAKGRUNNSVEKT / (R * R);
+    return Math.max(0, zHer - (sumV + w0 * bakgrunn) / (sumW + w0));
   }
 
   /**

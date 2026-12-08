@@ -750,7 +750,9 @@ ${b.slitelagKjopes > 0.5 ? `<tr><td>Slitelag – kjøpes inn i tillegg</td><td>$
 <tr><td>Skjæring i fjell</td><td>1:${t(m.skjaeringFjell, 1)}</td></tr>
 <tr><td>Fyllingsskråning</td><td>1:${t(m.fylling, 1)}</td></tr>
 <tr><td>Profilavstand</td><td>${t(this.profilAvstand(res), 1)} m</td></tr>
-<tr><td>Standard dybde til fjell</td><td>${t(app.P.fjell.standarddybde, 2)} m</td></tr>
+${app.aktivFjellkote() !== null
+  ? `<tr><td>Fjell på kote</td><td>${t(app.aktivFjellkote(), 2)} moh</td></tr>`
+  : `<tr><td>Standard dybde til fjell</td><td>${t(app.P.fjell.standarddybde, 2)} m</td></tr>`}
 <tr><td>Observasjoner av fjelldybde</td><td>${app.P.fjell.punkter.length} stk</td></tr>
 <tr><td>Lengdekorreksjon UTM → bakke</td><td>${res.bakkefaktor === 1 ? 'ikke brukt' : '× ' + t(res.bakkefaktor, 6)}</td></tr>
 </table>
@@ -1819,7 +1821,7 @@ Lengdene er langs bakken i kartet.</p>
       features: [
         { type: 'Feature', properties: { navn: app.P.navn, type: 'senterlinje', lengde: +res.lengde.toFixed(2) }, geometry: { type: 'LineString', coordinates: senter } },
         { type: 'Feature', properties: { type: 'fotavtrykk' }, geometry: { type: 'Polygon', coordinates: [venstre.concat(hoyre.slice().reverse(), [venstre[0]])] } },
-        ...app.P.fjell.punkter.map(p => ({ type: 'Feature', properties: { type: 'fjellobservasjon', dybde: p.dybde }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))
+        ...app.P.fjell.punkter.map(p => ({ type: 'Feature', properties: Object.assign({ type: 'fjellobservasjon', dybde: p.dybde }, Number.isFinite(p.kote) ? { kote: p.kote } : {}), geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }))
       ]
     };
   },
@@ -1893,7 +1895,8 @@ Lengdene er langs bakken i kartet.</p>
       });
     }
     for (const p of app.P.fjell.punkter) {
-      f.push({ type: 'Feature', properties: { type: 'fjellobservasjon', dybde: p.dybde },
+      f.push({ type: 'Feature', properties: Object.assign({ type: 'fjellobservasjon', dybde: p.dybde },
+          Number.isFinite(p.kote) ? { kote: p.kote, hoydereferanse: 'NN2000' } : {}),
         geometry: { type: 'Point', coordinates: [p.lon, p.lat] } });
     }
     return { type: 'FeatureCollection', features: f };

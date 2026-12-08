@@ -1050,6 +1050,14 @@ const Kart = {
     } else if (this.modus === 'sondering') {
       this.app.merk('ny fjellobservasjon');
       const punkt = { lat: e.latlng.lat, lon: e.latlng.lng, dybde: P.fjell.standarddybde };
+      /* Står Grunnforhold på kote, starter et nytt punkt på den samme koten –
+         det er den man retter fra. */
+      const k = this.app.aktivFjellkote ? this.app.aktivFjellkote() : null;
+      if (k !== null) {
+        punkt.kote = k;
+        const dyp = this.app.dybdeForKote(punkt.lat, punkt.lon, k);
+        if (dyp !== null) punkt.dybde = dyp;
+      }
       P.fjell.punkter.push(punkt);
       this.app.grunnEndret();
       // apne redigeringsboksen med en gang, sa dybden kan skrives inn
@@ -1057,7 +1065,7 @@ const Kart = {
       if (m) {
         m.openPopup();
         setTimeout(() => {
-          const felt = document.querySelector('.leaflet-popup-content input');
+          const felt = document.querySelector(`.leaflet-popup-content input[data-felt="${k !== null ? 'kote' : 'dybde'}"]`);
           if (felt) { felt.focus(); felt.select(); }
         }, 60);
       }
@@ -2309,6 +2317,8 @@ const Kart = {
         this.plassMarkorer.forEach(m => this.kart.removeLayer(m));
         this.plassMarkorer = [];
       }
+      // fjellet under tomta skal kunne ses og rettes, som langs vegen
+      if (app.erTomt()) this.tegnFjellpunkter();
       return;
     }
 
@@ -2357,41 +2367,7 @@ const Kart = {
 
     this.tegnLinjeRask();
 
-    // Fjellobservasjoner
-    this.fjellMarkorer.forEach(m => this.kart.removeLayer(m));
-    this.fjellMarkorer = [];
-    (P.fjell.punkter || []).forEach((pt, i) => {
-      const m = L.marker([pt.lat, pt.lon], {
-        icon: L.divIcon({ className: '', html: '<div class="fjell-markor"></div>', iconSize: [11, 11], iconAnchor: [5.5, 5.5] })
-      }).addTo(this.kart);
-      m.bindPopup(() => {
-        const d = document.createElement('div');
-        d.innerHTML = `<b>Fjellobservasjon</b><br><label>Dybde <input type="number" step="0.1" value="${pt.dybde}"></label> m<br>`;
-        /* Endring og sletting kan angres, og et tomt felt beholder dybden – her
-           ble det `|| 0`, fjell i dagen der observasjonen sto. Punktet slås opp
-           i prosjektet som står nå: etter et angre er dette et annet. */
-        d.querySelector('input').onchange = ev => {
-          const v = parseFloat(ev.target.value);
-          if (!Number.isFinite(v) || app.P.fjell.punkter.indexOf(pt) < 0) { ev.target.value = pt.dybde; return; }
-          app.merk('endret en fjellobservasjon');
-          pt.dybde = v;
-          app.grunnEndret();
-        };
-        const b = document.createElement('button');
-        b.className = 'knapp'; b.textContent = 'Slett';
-        b.onclick = () => {
-          const j = app.P.fjell.punkter.indexOf(pt);
-          this.kart.closePopup();
-          if (j < 0) return;
-          app.merk('slettet en fjellobservasjon');
-          app.P.fjell.punkter.splice(j, 1);
-          app.grunnEndret();
-        };
-        d.appendChild(b);
-        return d;
-      });
-      this.fjellMarkorer.push(m);
-    });
+    this.tegnFjellpunkter();
 
     /* SNUPLASSENE SKAL SES DER DE ER.
        Vegen blir bredere av seg selv – omrisset tegnes fra `halvbreddeVenstre`
@@ -2438,6 +2414,83 @@ const Kart = {
     }
     // stikkrennene står der de er satt, også før vegen er regnet – se tegnStikkrenner
     this.tegnStikkrenner(app.resultat);
+  },
+
+  /**
+   * Fjellobservasjonene som merker i kartet, med boks for dybde eller kote.
+   * Tegnes både for veg og tomt – før ble de bare tegnet langs vegen, og på en
+   * tomt var punktene usynlige: de virket i beregningen, men kunne verken ses
+   * eller rettes i kartet.
+   */
+  tegnFjellpunkter() {
+    const app = this.app, P = app.P;
+    this.fjellMarkorer.forEach(m => this.kart.removeLayer(m));
+    this.fjellMarkorer = [];
+    (P.fjell.punkter || []).forEach((pt, i) => {
+      const m = L.marker([pt.lat, pt.lon], {
+        icon: L.divIcon({ className: '', html: '<div class="fjell-markor"></div>', iconSize: [11, 11], iconAnchor: [5.5, 5.5] })
+      }).addTo(this.kart);
+      m.bindPopup(() => {
+        const d = document.createElement('div');
+        /* DYBDE ELLER KOTE. Begge kan skrives inn; den man skrev sist gjelder.
+           En kote lagres som kote, og dybden ved siden av er det den gir her
+           mot DTM1 – så lista, rapporten og eldre kode som leser dybden ser
+           det samme som beregningen. */
+        const zDtm = app.dtmHoyde && app.dtmHoyde();
+        const u = Geo.tilUtm(pt.lat, pt.lon, app.sone);
+        const terr = zDtm ? zDtm(u.x, u.y) : NaN;
+        const kote = Number.isFinite(pt.kote) ? pt.kote : '';
+        d.innerHTML = `<b>Fjellobservasjon</b><br>`
+          + `<label>Dybde <input type="number" step="0.1" data-felt="dybde" value="${Number.isFinite(pt.dybde) ? pt.dybde : ''}"></label> m<br>`
+          + `<label>eller kote <input type="number" step="0.01" data-felt="kote" value="${kote}" placeholder="moh"></label><br>`
+          + (Number.isFinite(terr) ? `<small>Terreng (DTM1) ${terr.toFixed(2)} moh</small><br>` : '');
+        const [fD, fK] = d.querySelectorAll('input');
+        /* Endring og sletting kan angres, og et tomt felt beholder dybden – her
+           ble det `|| 0`, fjell i dagen der observasjonen sto. Punktet slås opp
+           i prosjektet som står nå: etter et angre er dette et annet. */
+        fD.onchange = ev => {
+          const v = parseFloat(ev.target.value);
+          if (!Number.isFinite(v) || v < 0 || app.P.fjell.punkter.indexOf(pt) < 0) { ev.target.value = pt.dybde; return; }
+          app.merk('endret en fjellobservasjon');
+          pt.dybde = v;
+          delete pt.kote;
+          fK.value = '';
+          app.grunnEndret();
+        };
+        /* Et tomt kotefelt gjør punktet til en dybde igjen, med dybden det har nå. */
+        fK.onchange = ev => {
+          if (app.P.fjell.punkter.indexOf(pt) < 0) return;
+          const tekst = String(ev.target.value).trim();
+          if (tekst === '') {
+            if (!Number.isFinite(pt.kote)) return;
+            app.merk('endret en fjellobservasjon');
+            delete pt.kote;
+            app.grunnEndret();
+            return;
+          }
+          const v = parseFloat(tekst);
+          if (!Number.isFinite(v)) { ev.target.value = kote; return; }
+          app.merk('endret en fjellobservasjon');
+          pt.kote = v;
+          const dyp = app.dybdeForKote(pt.lat, pt.lon, v);
+          if (dyp !== null) { pt.dybde = dyp; fD.value = dyp; }
+          app.grunnEndret();
+        };
+        const b = document.createElement('button');
+        b.className = 'knapp'; b.textContent = 'Slett';
+        b.onclick = () => {
+          const j = app.P.fjell.punkter.indexOf(pt);
+          this.kart.closePopup();
+          if (j < 0) return;
+          app.merk('slettet en fjellobservasjon');
+          app.P.fjell.punkter.splice(j, 1);
+          app.grunnEndret();
+        };
+        d.appendChild(b);
+        return d;
+      });
+      this.fjellMarkorer.push(m);
+    });
   },
 
   tegnLinjeRask() {

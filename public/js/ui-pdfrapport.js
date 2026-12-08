@@ -605,7 +605,9 @@ const Pdfrapport = {
       ['Skjæring løsmasse / fjell / fylling',
         `1:${t(m.skjaeringLosmasse, 1)} · 1:${t(m.skjaeringFjell, 1)} · 1:${t(m.fylling, 1)}`],
       ['Profilavstand', t(Rapport.profilAvstand(res), 1) + ' m'],
-      ['Standard dybde til fjell', t(app.P.fjell.standarddybde, 2) + ' m'],
+      app.aktivFjellkote() !== null
+        ? ['Fjell på kote', t(app.aktivFjellkote(), 2) + ' moh']
+        : ['Standard dybde til fjell', t(app.P.fjell.standarddybde, 2) + ' m'],
       ['Observasjoner av fjelldybde', app.P.fjell.punkter.length + ' stk'],
       ['Lengdekorreksjon UTM til bakke',
         res.bakkefaktor === 1 ? 'ikke brukt' : 'x ' + t(res.bakkefaktor, 6)]
