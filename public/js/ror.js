@@ -766,6 +766,12 @@ const Ror = (() => {
     const av = new Set(retting.av || []);
     const brudd = new Set((retting.brudd || []).map(([a, b]) => _par(a, b)));
     const koble = retting.koble || [];
+    /* PUNKT BRUKEREN HAR LAGT TIL MED «LEGG TIL PUNKT» (`bundet`) henger bare
+       i strekene brukeren la – på streken det ble satt inn på, eller i enden
+       det forlenget. Før ble de også knyttet til nærmeste punkt med samme navn,
+       og et fiberrør som ble forlenget forbi et annet fiberrør, ble sydd fast
+       i det. Eldre lagt-til punkt har ikke merket og står som før. */
+    const bundne = new Set((retting.nye || []).filter(q => q.bundet).map(q => q.id));
     const perKode = new Map();
     const objekter = [];
     const bruddTraff = new Set(), koblingTraff = new Set();
@@ -879,7 +885,13 @@ const Ror = (() => {
       const n = pts.length;
       const xy = pts.map(tilXY);
       const plass = new Map(pts.map((p, i) => [p.id, i]));
-      const kanter = _naerPar(xy, maks);
+      /* «KOBLES I MÅLEREKKEFØLGE» (`trekk: 'rekke'` i kodetabellen): bare
+         punktet som ble målt rett før og rett etter – ikke nærmeste nabo.
+         Til trekkerør og fiber som ligger tett i tett med samme navn: der
+         syr nærmeste nabo rørene i kryss og tvers. */
+      const k = koden(kode);
+      let kanter = k.trekk === 'rekke' ? _rekkeKanter(pts, xy, maks) : _naerPar(xy, maks);
+      if (bundne.size) kanter = kanter.filter(([, i, j]) => !bundne.has(pts[i].id) && !bundne.has(pts[j].id));
       const far = Array.from({ length: n }, (_, i) => i);
       const rotAv = x => { while (far[x] !== x) { far[x] = far[far[x]]; x = far[x]; } return x; };
       const nabo = Array.from({ length: n }, () => []);
@@ -1010,6 +1022,28 @@ const Ror = (() => {
       bruddUtenTreff: (retting.brudd || []).filter(([a, b]) => !bruddTraff.has(_par(a, b))).length,
       koblingUtenTreff: koble.filter(([a, b]) => !koblingTraff.has(_par(a, b))).length
     };
+  }
+
+  /**
+   * Parene av målte punkt som ble målt etter hverandre, innen maks avstand –
+   * samme form som `_naerPar`. Punkt brukeren har lagt til, er ikke med: de
+   * henger i sine egne streker.
+   * @returns {Array<[number, number, number]>} [avstand, i, j] med i < j
+   */
+  function _rekkeKanter(pts, xy, maks) {
+    // de målte punktene i den rekkefølgen de ble målt: tiden, så nummeret
+    const rekke = pts.map((p, i) => i).filter(i => !pts[i].lagtTil)
+      .sort((a, b) => {
+        const ta = pts[a].tid || '', tb = pts[b].tid || '';
+        return ta < tb ? -1 : ta > tb ? 1 : (pts[a].nr || 0) - (pts[b].nr || 0) || a - b;
+      });
+    const kanter = [];
+    for (let k = 1; k < rekke.length; k++) {
+      const i = rekke[k - 1], j = rekke[k];
+      const d = Math.hypot(xy[i].x - xy[j].x, xy[i].y - xy[j].y);
+      if (d <= maks) kanter.push([d, Math.min(i, j), Math.max(i, j)]);
+    }
+    return kanter;
   }
 
   /**
@@ -1886,7 +1920,7 @@ const Ror = (() => {
         z = a.z + s * (b.z - a.z);
         hoved = a;
         inn = { id: nyPunktId(ror), nr: (a.nr + b.nr) / 2, kode: a.kode, o: +(a.o + s * dx).toFixed(3), n: +(a.n + s * dy).toFixed(3),
-          z: +z.toFixed(3), paaStrekk: [a.id, b.id] };
+          z: +z.toFixed(3), paaStrekk: [a.id, b.id], bundet: true };
       }
       if (!Number.isFinite(z)) return { feil: 'Røret har ingen høyde der stikket går ut' };
       // alt er sjekket – nå endres anlegget
@@ -1906,7 +1940,7 @@ const Ror = (() => {
       stikk.punkter = [];
     }
     const id = nyPunktId(ror);
-    r.nye.push({ id, nr: nr(), kode: stikk.kode, o: +o.toFixed(3), n: +n.toFixed(3), z: stikk.z });
+    r.nye.push({ id, nr: nr(), kode: stikk.kode, o: +o.toFixed(3), n: +n.toFixed(3), z: stikk.z, bundet: true });
     const forrige = stikk.punkter.length ? stikk.punkter[stikk.punkter.length - 1] : null;
     // stikket først: det er stikket som forlenges til hovedrøret, ikke omvendt
     r.koble.push(forrige ? [forrige, id] : [id, stikk.kobling]);
@@ -1930,6 +1964,54 @@ const Ror = (() => {
     r.koble.push([siste, tilId]);
     brukRetting(ror);
     return true;
+  }
+
+  /**
+   * «LEGG TIL PUNKT» på røret brukeren har valgt (`linje` fra byggLinjer,
+   * eller et enslig punkt som `{punkter:[p]}`). Ligger (o, n) innen `tol` av
+   * streken, settes punktet inn der, med høyden på streken. Ellers forlenges
+   * røret fra den enden som er nærmest, og punktet får høyden til enden.
+   *
+   * Punktet merkes `bundet`: det henger bare i streken det ble satt inn på,
+   * eller i enden det forlenget – det sys ikke fast i et annet rør med samme
+   * navn som ligger nær. Ingen målte høyder endres. Kall det etter `merk()`.
+   *
+   * @returns {{id:string, innsatt:boolean, a?, b?, ende?, avstand?:number, z:number}|{feil:string}}
+   */
+  function leggTilPunkt(ror, linje, o, n, tol) {
+    if (!ror || !Array.isArray(ror.punkter)) return { feil: 'Ingen røranlegg' };
+    const pk = linje && Array.isArray(linje.punkter) ? linje.punkter : [];
+    if (!pk.length) return { feil: 'Velg røret først' };
+    if (![o, n].every(Number.isFinite)) return { feil: 'Punktet må ha et sted' };
+    const r = ror.retting || (ror.retting = nyRetting());
+    if (!r.nye) r.nye = [];
+    if (!r.koble) r.koble = [];
+    const q = { x: o, y: n }, xy = p => ({ x: p.o, y: p.n });
+    let best = null;
+    for (let k = 1; k < pk.length; k++) {
+      const d = avstandTilStrekk(q, xy(pk[k - 1]), xy(pk[k]));
+      if (d <= (tol || 0) && (!best || d < best.d)) best = { a: pk[k - 1], b: pk[k], d };
+    }
+    const id = nyPunktId(ror);
+    if (best) {
+      const { a, b } = best;
+      const dx = b.o - a.o, dy = b.n - a.n, L2 = dx * dx + dy * dy;
+      const s = L2 > 0 ? Math.max(0, Math.min(1, ((o - a.o) * dx + (n - a.n) * dy) / L2)) : 0.5;
+      const z = +(a.z + s * (b.z - a.z)).toFixed(3);
+      r.nye.push({ id, nr: (a.nr + b.nr) / 2, kode: a.kode, o: +(a.o + s * dx).toFixed(3), n: +(a.n + s * dy).toFixed(3),
+        z, paaStrekk: [a.id, b.id], bundet: true });
+      brukRetting(ror);
+      return { id, innsatt: true, a, b, z };
+    }
+    const forst = pk[0], sist = pk[pk.length - 1];
+    const df = Math.hypot(forst.o - o, forst.n - n), ds = Math.hypot(sist.o - o, sist.n - n);
+    const erForst = pk.length > 1 && df < ds;
+    const e = erForst ? forst : sist;
+    r.nye.push({ id, nr: (Number.isFinite(e.nr) ? e.nr : 0) + (erForst ? -0.5 : 0.5), kode: e.kode,
+      o: +o.toFixed(3), n: +n.toFixed(3), z: e.z, bundet: true });
+    r.koble.push([e.id, id]);
+    brukRetting(ror);
+    return { id, innsatt: false, ende: e, avstand: erForst ? df : ds, z: e.z };
   }
 
   /**
@@ -2327,7 +2409,7 @@ const Ror = (() => {
     kanonisk, forslagSammen, slaaSammenKoder, skillKode, ikkeSamme,
     lagTilXY, tilLatLon, erUtm, sjekkKoordinater, gjettSone, slaSammen, slaSammenAnlegg, byttPunkter, rensRetting, slaSammenFiler, dimensjon, hoppetOver, kildetekst, navnFraFil,
     korridor, profil, objekterLangs, objekterPaaLinjer, sammendrag, merknader, spenn,
-    nyRor, nyRetting, brukRetting, innmalt, giNavn, leggInnPunkt, leggTilStikk, avsluttStikk, flyttTil, settHoyde, hevSenk, rettUt, nyPunktId, StandardRormal, FARGER,
+    nyRor, nyRetting, brukRetting, innmalt, giNavn, leggInnPunkt, leggTilStikk, avsluttStikk, leggTilPunkt, flyttTil, settHoyde, hevSenk, rettUt, nyPunktId, StandardRormal, FARGER,
     PUNKTTYPER, punkttype, punkttypeAv
   };
 })();

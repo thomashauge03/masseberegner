@@ -14000,6 +14000,18 @@ ${rader.join('\n')}
       let dra = 0;
       Kart.lag.ror.eachLayer(l => { if (l.options && l.options.draggable) dra++; });
       this.sjekk('hvert målt punkt kan dras', dra === r().punkter.length, `${dra} av ${r().punkter.length}`);
+      const leggFelt = () => document.getElementById('rorLeggTilFelt');
+      this.sjekk('feltet i kartet ber om å velge et rør', !leggFelt().classList.contains('skjult')
+        && /Klikk på røret du vil legge punkt til/.test(leggFelt().textContent), leggFelt().textContent);
+      /* FØRSTE KLIKK VELGER RØRET – det legger ikke inn noe. Så sier feltet
+         hvilket rør punktene legges til, og hvert klikk legger et punkt til det. */
+      RorUI.kartklikk('rorEndre', ll(55, 0.1));
+      this.sjekk('første klikk velger røret, og legger ikke inn noe', r().retting.nye.length === 0 && !!RorUI._leggTil
+        && RorUI._leggTil.kode === '90PE', JSON.stringify(r().retting.nye));
+      this.sjekk('  feltet sier «Legg til punkt på 90PE»', /Legg til punkt på 90PE/.test(leggFelt().textContent), leggFelt().textContent);
+      let glorie = 0;
+      Kart.lag.ror.eachLayer(l => { if (l.options && l.options.className === 'rorleggtil') glorie++; });
+      this.sjekk('  og røret er merket i kartet', glorie === 1);
       // et klikk på 90PE mellom 50 og 60 setter inn et punkt der, med høyden på streken
       RorUI.kartklikk('rorEndre', ll(55, 0.1));
       const ny = r().retting.nye[0];
@@ -14021,6 +14033,15 @@ ${rader.join('\n')}
       await stille();
       Kart.kart.setView(ll(570, 0), 19, { animate: false });
       this.sjekk('  kartet står på zoom 19 før forleng-klikket', Kart.kart.getZoom() === 19, String(Kart.kart.getZoom()));
+      /* ET ANNET RØR MED SAMME NAVN: 90PE fra 500 til 560 er et eget rør. Det
+         valgte (0–200) forlenges ikke dit – først «Velg et annet rør», så det. */
+      const annet = leggFelt().querySelector('[data-legg="annet"]');
+      if (annet) annet.click();
+      this.sjekk('«Velg et annet rør» velger bort røret', !RorUI._leggTil && Kart.modus === 'rorEndre'
+        && /Klikk på røret du vil legge punkt til/.test(leggFelt().textContent), leggFelt().textContent);
+      RorUI.kartklikk('rorEndre', ll(555, 0.1));
+      this.sjekk('  og et klikk velger det andre', !!RorUI._leggTil && RorUI._leggTil.ider.size === 7 && r().retting.nye.length === 1,
+        RorUI._leggTil && RorUI._leggTil.ider.size);
       RorUI.kartklikk('rorEndre', ll(575, 3));
       await this.vent(600);
       const fo = r().retting.nye[1];
@@ -14028,6 +14049,9 @@ ${rader.join('\n')}
         JSON.stringify(fo));
       this.sjekk('  og røret går dit', App.resultat.linjer.some(l => l.punkter.some(p => p.id === fo.id) && l.punkter.length === 8),
         App.resultat.linjer.map(l => l.punkter.length).join(','));
+      this.sjekk('  feltet teller punktene som er lagt til', /1 lagt til nå/.test(leggFelt().textContent), leggFelt().textContent);
+      Kart.settModus('rediger');
+      this.sjekk('  og feltet er borte når verktøyet slås av', leggFelt().classList.contains('skjult'));
       // punktet åpnes: ny høyde
       RorUI.punktDialog(fo.id);
       const felt = document.getElementById('rorPunktZ');
@@ -14085,6 +14109,19 @@ ${rader.join('\n')}
         this.sjekk('  den tar rettingen bort', !(mid in r().retting.hoyde) && pz().z === z && pz().maaltZ === undefined, JSON.stringify(pz()));
         await App.angre();
         this.sjekk('  og angre gir den nye høyden igjen', Math.abs(pz().z - (z - 0.6)) < 0.0005, String(pz().z));
+      }
+      /* «KOBLES» I KODETABELLEN: i målerekkefølge syr ikke rør med samme navn
+         sammen – se Ror.byggLinjer. Et valg i tabellen, og det kan angres. */
+      RorUI.vis();
+      const trekk = document.querySelector('tr[data-kode="90PE"] select[data-felt="trekk"]');
+      this.sjekk('kodetabellen har «Kobles» for ledningene', !!trekk
+        && !document.querySelector('tr[data-kode="90PE MUFFE"] select[data-felt="trekk"]'));
+      if (trekk) {
+        trekk.value = 'rekke';
+        trekk.dispatchEvent(new Event('change', { bubbles: true }));
+        this.sjekk('  «i målerekkefølge» lagres på koden', r().koder['90PE'].trekk === 'rekke');
+        await App.angre();
+        this.sjekk('  og kan angres', r().koder['90PE'].trekk === undefined);
       }
       Kart.settModus('rediger');
     } finally {

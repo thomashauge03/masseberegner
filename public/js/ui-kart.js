@@ -628,8 +628,8 @@ const Kart = {
     }
     if (m === 'rorKoble') this.app.status('Klikk på det ene røret nær enden, så på det andre – endene nærmest der du klikker, kobles.');
     if (m === 'rorEndre') {
-      this.app.status('Dra et punkt dit røret går. Klikk på røret for et nytt punkt, ved enden for å forlenge det, '
-        + 'på et punkt for å endre det. Rediger avslutter.');
+      this.app.status('Klikk på røret du vil legge punkt til – så legger hvert klikk et punkt til det røret. '
+        + 'Dra et punkt for å flytte det. Rediger avslutter.');
     }
     if (m === 'rorPunkt') this.app.status(RorUI.PUNKT_HJELP);
     if (m === 'rorStikk') this.app.status(RorUI.STIKK_HJELP);
@@ -661,6 +661,8 @@ const Kart = {
     // et stikk er lagret punkt for punkt – å gå ut av verktøyet avslutter det der det står
     if (m !== 'rorStikk' && typeof RorUI !== 'undefined') RorUI._stikk = null;
     if (m !== 'rorNavn' && typeof RorUI !== 'undefined') RorUI._navnValgt = null;
+    // «Endre rør» begynner alltid med å velge røret – også når man slår det på igjen
+    if (typeof RorUI !== 'undefined') RorUI._leggTil = null;
     if (this.app && this.app.erRor && this.app.erRor()) this.tegnRor();
   },
 
@@ -2713,6 +2715,8 @@ const Kart = {
     const app = this.app;
     if (!this.lag.ror) this.lag.ror = L.layerGroup().addTo(this.kart);
     this.lag.ror.clearLayers();
+    // feltet til «Endre rør» står bare mens verktøyet er på – det slås på igjen under
+    if (typeof RorUI !== 'undefined' && RorUI.visLeggTilFelt) RorUI.visLeggTilFelt(false);
     if (!app.erRor() || !app.P.ror) return;
     const r = app.P.ror;
     const res = app.resultat && app.resultat.type === 'ror' ? app.resultat : null;
@@ -2868,6 +2872,24 @@ const Kart = {
         if (!valgt) continue;
         L.circleMarker(ll(valgt.p), { radius: 8, color: '#ffffff', weight: 2.5, fill: false, interactive: false })
           .addTo(this.lag.ror);
+      }
+      /* «ENDRE RØR»: røret punktene legges til, med en hvit glorie bak og en
+         ring om hver ende – det er derfra et klikk utenfor røret forlenger det.
+         Feltet nederst sier hvilket rør det er. */
+      if (this.modus === 'rorEndre' && !r.plan) {
+        const lt = RorUI._leggTilLinje(bygg);
+        if (lt) {
+          if (lt.punkter.length > 1) {
+            L.polyline(lt.punkter.map(ll), { color: '#ffffff', weight: this.rorVekt(kode(lt.kode)) + 12, opacity: 0.6,
+              interactive: false, className: 'rorleggtil' }).addTo(this.lag.ror).bringToBack();
+          }
+          const ender = lt.punkter.length > 1 ? [lt.punkter[0], lt.punkter[lt.punkter.length - 1]] : lt.punkter;
+          for (const q of ender) {
+            L.circleMarker(ll(q), { radius: 10, color: '#ffffff', weight: 3, fill: false, interactive: false,
+              className: 'rorleggtilende' }).addTo(this.lag.ror);
+          }
+        }
+        RorUI.visLeggTilFelt(true, lt);
       }
     }
     if (r.plan) this.tegnPlan(r, bygg, res, ll);

@@ -650,7 +650,7 @@
         <button id="verktoyRorNavn" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Klikk på en bit av en ledning – klippet ut med Bryt – og gi den et annet navn: en kode som finnes, eller et nytt for en egen ledning">🏷 Gi navn</button>
         <button id="verktoyRorObjekt" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Klikk der en kum, pumpestasjon, ventil … står som ikke er målt inn, og velg hva det er og høyden. Punktet merkes som lagt til, ikke målt.">◉ Legg inn punkt</button>
         <button id="verktoyRorKoble" data-steg="rett"class="verktoyknapp skjult" aria-pressed="false" title="Klikk på to rørender som hører sammen">⟷ Koble</button>
-        <button id="verktoyRorEndre" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Dra punktene dit røret går. Klikk på et rør for å sette inn et punkt, eller ved enden for å forlenge det. Klikk på et punkt for å endre eller ta det bort.">✥ Endre rør</button>
+        <button id="verktoyRorEndre" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Klikk på røret du vil legge punkt til – så legger hvert klikk et punkt til det røret: på streken settes det inn, utenfor forlenges røret. Dra punktene dit røret går, klikk på et punkt for å endre eller ta det bort.">✥ Endre rør</button>
         <!-- STIKKLEDNING: et nytt rør ut fra et som finnes, med eget navn og
              egen dimensjon – se RorUI._stikkKlikk og Ror.leggTilStikk. -->
         <button id="verktoyRorStikk" data-steg="rett" class="verktoyknapp skjult" aria-pressed="false" title="Klikk på røret der et stikk eller et nytt rør går ut, gi det navn og dimensjon, og klikk ut punktene. Høyden er den røret har der stikket går ut – rett den etterpå med «Endre punkt».">↳ Stikkledning</button>
@@ -684,6 +684,8 @@
       <div id="kart"></div>
       <!-- SVARET PÅ ET KLIKK MED ET VERKTØY: i kartet, så det ses – se App.varsle. -->
       <div class="kartvarsel skjult" id="kartvarsel" role="status" aria-live="polite"></div>
+      <!-- «ENDRE RØR»: hvilket rør punktene legges til – se RorUI.visLeggTilFelt. -->
+      <div class="kartfelt skjult" id="rorLeggTilFelt" aria-live="polite"></div>
       <div class="kartsok">
         <input id="sokefelt" placeholder="Søk sted eller adresse…" spellcheck="false">
         <div id="sokeliste" class="sokeliste skjult"></div>

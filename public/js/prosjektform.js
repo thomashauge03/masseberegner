@@ -295,6 +295,8 @@ function _rettRorfelt(a, R) {
     if (!id(q.id) || o === null || n === null || z === null) return null;
     const ut = { id: String(q.id), nr: nr !== null ? nr : 0, kode: q.kode != null && String(q.kode).trim() ? String(q.kode) : 'UTEN KODE', o, n, z };
     if (par(q.paaStrekk)) ut.paaStrekk = q.paaStrekk.map(String);
+    // lagt til med «Legg til punkt»: henger bare i sine egne streker – se Ror.byggLinjer
+    if (q.bundet === true) ut.bundet = true;
     return ut;
   }).filter(Boolean);
   R.brukRetting(a.ror);
@@ -309,6 +311,8 @@ function _rettRorfelt(a, R) {
         : Object.prototype.hasOwnProperty.call(R.FARGER, tolket.system) ? tolket.system : 'p6';
     }
     k.vis = k.vis !== false;
+    // hvordan punktene kobles: 'rekke' (i målerekkefølge) eller ingenting (nærmeste nabo)
+    if (k.trekk !== undefined && k.trekk !== 'rekke') delete k.trekk;
     // typen i eksporten: en kjent type, eller '' – mangler den, gjelder det koden sier (Ror.punkttypeAv)
     if (k.punkttype !== undefined && !(k.punkttype === '' || (typeof k.punkttype === 'string'
       && Object.prototype.hasOwnProperty.call(R.PUNKTTYPER, k.punkttype)))) delete k.punkttype;

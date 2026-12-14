@@ -9216,6 +9216,10 @@ const App = {
       if (e.key === 'Escape' && Kart.modus === 'maal' && Kart._maalNa && Kart._maalNa.length) {
         e.preventDefault(); Kart._avsluttMaal(); return;
       }
+      // «Endre rør» med et rør valgt: første Esc velger det bort, andre går ut av verktøyet
+      if (e.key === 'Escape' && Kart.modus === 'rorEndre' && RorUI._leggTil) {
+        e.preventDefault(); RorUI.velgBortLeggTil(); return;
+      }
       if (e.key === 'Escape') { Kart.settModus('rediger'); if (this._nullstillVisning) this._nullstillVisning(); }
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         const steg = e.key === 'ArrowRight' ? 1 : -1;

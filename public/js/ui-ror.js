@@ -22,6 +22,9 @@ const RorUI = {
   /* «Stikkledning»: det som klikkes ut nå – se `_stikkKlikk` og
      Ror.leggTilStikk. Null når ingen er i gang. */
   _stikk: null,
+  /* «Endre rør»: røret punktene legges til – `ider` er punktene i det, som
+     overlever at linjene bygges på nytt. Null til et rør er klikket. */
+  _leggTil: null,
   STIKK_HJELP: 'Klikk på røret der stikket eller det nye røret går ut – så gir du det navn og dimensjon og klikker ut punktene. '
     + 'Rediger avslutter.',
 
@@ -286,7 +289,7 @@ const RorUI = {
       this.objektDialog(u, latlng);
       return;
     } else if (modus === 'rorEndre') {
-      if (!this._nyttPunkt(r, u, tol, iFila)) return;
+      if (!this._leggTilKlikk(r, u, tol, iFila)) return;
     } else if (modus === 'rorRett') {
       if (!this._rettUt(r, u, tol, iFila)) return;
     } else if (modus === 'rorStikk') {
@@ -347,7 +350,7 @@ const RorUI = {
       if (!til) {
         til = Ror.nyPunktId(r);
         r.retting.nye.push({ id: til, nr: (t.a.nr + t.b.nr) / 2, kode: t.a.kode, o: +t.p.o.toFixed(3), n: +t.p.n.toFixed(3),
-          z: +(t.a.z + t.t * (t.b.z - t.a.z)).toFixed(3), paaStrekk: [t.a.id, t.b.id] });
+          z: +(t.a.z + t.t * (t.b.z - t.a.z)).toFixed(3), paaStrekk: [t.a.id, t.b.id], bundet: true });
         Ror.brukRetting(r);
       }
       const hvor = pt ? pt.p : t.p;
@@ -637,56 +640,116 @@ const RorUI = {
   },
 
   /**
-   * «Endre rør»: et klikk på en rørstrek setter inn et punkt der, et klikk
-   * utenfor forlenger det nærmeste røret dit. Høyden til et innsatt punkt
-   * ligger på streken mellom de to naboene; et punkt i forlengelsen får
-   * høyden til enden – begge kan rettes ved å klikke på punktet. Ingen målte
-   * høyder endres. Gir false når klikket ikke traff noe.
+   * «ENDRE RØR» – VELG RØRET, SÅ LEGG TIL PUNKT.
+   *
+   * Før satte et klikk inn et punkt på det røret som var nærmest, og et klikk
+   * utenfor forlenget det røret som hadde en ende nærmest. Med flere rør tett
+   * i tett – fiber og trekkerør side om side – ble det sjelden det man ville,
+   * og man så ikke hvilket rør man holdt på med. Nå velger første klikk røret:
+   * det får en hvit kant, og feltet nederst i kartet sier hvilket det er. Hvert
+   * klikk etter det legger et punkt til DET røret – på streken settes det inn,
+   * utenfor forlenges røret fra den nærmeste enden. Se Ror.leggTilPunkt.
+   * Gir true når anlegget er endret.
    */
-  _nyttPunkt(r, u, tol, iFila) {
+  _leggTilKlikk(r, u, tol, iFila) {
     const app = this.app;
     const bygg = Ror.byggLinjer(r, app.P.mal, iFila);
-    const ret = r.retting;
-    if (!ret.nye) ret.nye = [];
+    const valgt = this._leggTilLinje(bygg);
     const t = v => Rapport.tall(v, 2);
-    let best = null;
-    for (const l of bygg.linjer) {
-      for (let k = 1; k < l.xy.length; k++) {
-        const d = Ror.avstandTilStrekk(u, l.xy[k - 1], l.xy[k]);
-        if (d <= tol && (!best || d < best.d)) best = { a: l.punkter[k - 1], b: l.punkter[k], d };
+    if (!valgt) {
+      const treff = this._paaRoret(bygg, u, tol);
+      let linje = treff ? (treff.l || bygg.linjer.find(l => treff.linjer.includes(l.id))) : null;
+      if (!linje) {
+        // et enslig punkt kan også forlenges – det blir et rør
+        let best = null;
+        for (const q of bygg.enslige) {
+          const d = Math.hypot(q.o - u.x, q.n - u.y);
+          if (d <= tol && (!best || d < best.d)) best = { q, d };
+        }
+        if (best) linje = { id: null, kode: best.q.kode, punkter: [best.q], lengde: 0 };
       }
+      if (!linje) { this._bom(tol, 'Klikk på røret du vil legge punkt til'); return false; }
+      this._velgForLeggTil(linje);
+      return false;
     }
-    if (best) {
-      const { a, b } = best;
-      const dx = b.o - a.o, dy = b.n - a.n, L2 = dx * dx + dy * dy;
-      const s = L2 > 0 ? Math.max(0, Math.min(1, ((u.x - a.o) * dx + (u.y - a.n) * dy) / L2)) : 0.5;
-      const id = Ror.nyPunktId(r);
-      app.merk('satte inn punkt');
-      ret.nye.push({ id, nr: (a.nr + b.nr) / 2, kode: a.kode, o: +(a.o + s * dx).toFixed(3), n: +(a.n + s * dy).toFixed(3),
-        z: +(a.z + s * (b.z - a.z)).toFixed(3), paaStrekk: [a.id, b.id] });
-      Ror.brukRetting(r);
-      app.status(`Nytt punkt på ${a.kode} mellom punkt ${a.nr} og ${b.nr} – høyden ${t(a.z + s * (b.z - a.z))} ligger på streken. `
-        + 'Dra det dit røret går, eller klikk på det for å endre høyden.');
-      return true;
-    }
-    // utenfor røret: forleng det nærmeste – enden av et rør, eller et enslig punkt
-    const maks = 4 * app.P.mal.maksAvstand;
-    let ende = null;
-    const prove = (p, forst) => {
-      const d = Math.hypot(p.o - u.x, p.n - u.y);
-      if (d <= maks && (!ende || d < ende.d)) ende = { p, forst, d };
-    };
-    for (const l of bygg.linjer) { prove(l.punkter[0], true); prove(l.punkter[l.punkter.length - 1], false); }
-    for (const p of bygg.enslige) prove(p, false);
-    if (!ende) { app.status(`Klikk på et rør for å sette inn et punkt, eller innen ${maks} m fra enden av et rør for å forlenge det`); return false; }
-    const e = ende.p, id = Ror.nyPunktId(r);
-    app.merk('forlenget rør');
-    ret.nye.push({ id, nr: e.nr + (ende.forst ? -0.5 : 0.5), kode: e.kode, o: +u.x.toFixed(3), n: +u.y.toFixed(3), z: e.z });
-    ret.koble.push([e.id, id]);
-    Ror.brukRetting(r);
-    app.status(`${e.kode} er forlenget ${Rapport.tall(ende.d, 1)} m med et nytt punkt. Det har høyden til enden (${t(e.z)}) – `
-      + 'klikk på punktet for å endre den.');
+    app.merk('la til punkt på ' + valgt.kode);
+    const svar = Ror.leggTilPunkt(r, valgt, u.x, u.y, tol);
+    if (svar.feil) { app.status(svar.feil); return false; }
+    this._leggTil.ider.add(svar.id);
+    this._leggTil.antall++;
+    const navn = `«${valgt.kode}»`;
+    app.status(svar.innsatt
+      ? `Punkt satt inn på ${navn} – høyden ${t(svar.z)} ligger på streken. Klikk videre, eller dra punktet dit røret går.`
+      : `${navn} er forlenget ${Rapport.tall(svar.avstand, 1)} m. Det nye punktet har høyden til enden (${t(svar.z)}) – `
+        + 'klikk på det for å endre den.');
     return true;
+  },
+
+  /**
+   * Røret «Legg til punkt» står på: det som har flest av de valgte punktene.
+   * Linjene bygges på nytt ved hver endring, og et rør som forlenges, får nye
+   * ender og ny id – punktene står. Et enslig punkt som er valgt, gis som et
+   * rør med ett punkt. Null når ingenting er valgt.
+   */
+  _leggTilLinje(bygg) {
+    const v = this._leggTil;
+    if (!v) return null;
+    let best = null, flest = 0;
+    for (const l of bygg.linjer) {
+      let n = 0;
+      for (const p of l.punkter) if (v.ider.has(p.id)) n++;
+      if (n > flest) { best = l; flest = n; }
+    }
+    if (best) return best;
+    const p = bygg.enslige.find(q => v.ider.has(q.id));
+    return p ? { id: null, kode: p.kode, punkter: [p], lengde: 0 } : null;
+  },
+
+  /** Velger røret punktene skal legges til – profilen og kartet viser det også. */
+  _velgForLeggTil(linje) {
+    this._leggTil = { ider: new Set(linje.punkter.map(p => p.id)), kode: linje.kode, antall: 0 };
+    if (linje.id) this.velgLinje(linje.id); else Kart.tegnRor();
+    this.app.status(`«${linje.kode}» er valgt. Klikk der punktene skal stå – på røret settes de inn, `
+      + 'utenfor forlenges røret fra nærmeste ende. Esc velger det bort.');
+  },
+
+  /** «Velg et annet rør» og første Esc: røret velges bort, verktøyet står på. */
+  velgBortLeggTil() {
+    this._leggTil = null;
+    this.app.status('Klikk på røret du vil legge punkt til');
+    Kart.tegnRor();
+  },
+
+  /**
+   * Feltet nederst i kartet mens «Endre rør» står på: hvilket rør punktene
+   * legges til, eller at man skal klikke et. Kalles når kartet tegner rørene;
+   * `linje` er null når ingen er valgt, `vis` false når verktøyet er av.
+   */
+  visLeggTilFelt(vis, linje) {
+    const e = document.getElementById('rorLeggTilFelt');
+    if (!e) return;
+    if (!vis) { e.classList.add('skjult'); e.innerHTML = ''; return; }
+    const v = this._leggTil;
+    if (!linje || !v) {
+      e.innerHTML = '<b>✥ Endre rør</b> · Klikk på røret du vil legge punkt til. Dra et punkt for å flytte det, '
+        + 'klikk på et punkt for å endre høyden eller slette det.'
+        + ' <span class="knapperad"><button type="button" class="knapp liten" data-legg="ferdig">Ferdig</button></span>';
+    } else {
+      const k = this.app.P.ror.koder[Ror.kanonisk(this.app.P.ror, linje.kode)] || this.app.P.ror.koder[linje.kode] || {};
+      e.innerHTML = `<b>＋ Legg til punkt</b> på <b>${escapeHtml(linje.kode)}</b>`
+        + `${k.dim ? ' · ⌀' + escapeHtml(String(k.dim)) : ''}${linje.lengde ? ' · ' + Rapport.tall(linje.lengde, 1) + ' m' : ''}`
+        + ` · ${linje.punkter.length} punkt${v.antall ? ` · ${v.antall} lagt til nå` : ''}<br>`
+        + '<span class="notis">Klikk på røret for å sette inn et punkt, utenfor for å forlenge det fra nærmeste ende.</span>'
+        + ' <span class="knapperad"><button type="button" class="knapp liten" data-legg="annet">Velg et annet rør</button>'
+        + '<button type="button" class="knapp liten primaer" data-legg="ferdig">Ferdig</button></span>';
+    }
+    for (const b of e.querySelectorAll('[data-legg]')) {
+      b.onclick = ev => {
+        ev.stopPropagation();
+        if (b.dataset.legg === 'annet') this.velgBortLeggTil(); else Kart.settModus('rediger');
+      };
+    }
+    e.classList.remove('skjult');
   },
 
   /**
@@ -737,7 +800,7 @@ const RorUI = {
       const id = Ror.nyPunktId(r);
       if (!r.retting.nye) r.retting.nye = [];
       r.retting.nye.push({ id, nr: (t.a.nr + t.b.nr) / 2, kode: t.a.kode, o: +t.p.o.toFixed(3), n: +t.p.n.toFixed(3),
-        z: +(t.a.z + t.t * (t.b.z - t.a.z)).toFixed(3), paaStrekk: [t.a.id, t.b.id] });
+        z: +(t.a.z + t.t * (t.b.z - t.a.z)).toFixed(3), paaStrekk: [t.a.id, t.b.id], bundet: true });
       Ror.brukRetting(r);
       nye++;
       return id;
@@ -1280,11 +1343,14 @@ const RorUI = {
   },
 
   /** Tabellen over kodene – den samme i dialogen og i Koder-fanen. `enhet` er det som telles. */
-  kodetabellHtml(koder, antall, enhet = 'Punkt') {
+  kodetabellHtml(koder, antall, enhet = 'Punkt', { kobles = true } = {}) {
     const valg = (verdi, liste) => liste.map(([v, t]) =>
       `<option value="${escapeAttr(v)}"${v === verdi ? ' selected' : ''}>${escapeHtml(t)}</option>`).join('');
     const farger = Object.entries(Ror.FARGER);
     // hva et punkt er i SOSI-fila og den andre eksporten – «Ikke i eksporten» for fastmerker og slikt
+    /* HVORDAN PUNKTENE KOBLES – se Ror.byggLinjer. Til nærmeste syr rør med
+       samme navn sammen når de ligger tett; i målerekkefølge gjør det ikke. */
+    const TREKK = [['', 'til nærmeste'], ['rekke', 'i målerekkefølge']];
     const typer = [['', 'Ikke i eksporten']].concat(Object.entries(Ror.PUNKTTYPER).map(([v, t]) => [v, t.navn]));
     const rader = Object.keys(koder).map((kode, i) => {
       const k = koder[kode];
@@ -1304,7 +1370,11 @@ const RorUI = {
         <td>${k.form === 'punkt'
           ? `<label class="sr-only" for="${id}t">Type i eksporten</label>
             <select id="${id}t" class="minivalg" data-felt="punkttype">${valg(Ror.punkttypeAv(k, kode), typer)}</select>`
-          : '<span class="notis">ledning</span>'}</td>
+          : '<span class="notis">ledning</span>'}</td>${kobles ? `
+        <td>${k.form === 'linje'
+          ? `<label class="sr-only" for="${id}k">Hvordan punktene i ${escapeHtml(kode)} kobles</label>
+            <select id="${id}k" class="minivalg" data-felt="trekk">${valg(k.trekk === 'rekke' ? 'rekke' : '', TREKK)}</select>`
+          : ''}</td>` : ''}
       </tr>`;
     }).join('');
     /* «MARKER ALLE» OG «FJERN ALLE». Skulle man bare ha to rør av tjue, måtte
@@ -1316,7 +1386,8 @@ const RorUI = {
       : '';
     return `${valg2}<table class="rorkoder"><thead><tr><th scope="col">Kode</th><th scope="col">${escapeHtml(enhet)}</th>
       <th scope="col">Tegnes som</th><th scope="col">⌀ mm</th><th scope="col">Farge</th><th scope="col">Med</th>
-      <th scope="col" title="Hva punktet er i SOSI-fila og den andre eksporten">I eksporten</th>
+      <th scope="col" title="Hva punktet er i SOSI-fila og den andre eksporten">I eksporten</th>${kobles
+        ? '<th scope="col" title="Til nærmeste: hvert punkt kobles til det nærmeste med samme navn. I målerekkefølge: bare til punktet som ble målt før og etter – for fiber og trekkerør som ligger tett med samme navn.">Kobles</th>' : ''}
       </tr></thead><tbody>${rader}</tbody></table>`;
   },
 
@@ -1334,6 +1405,8 @@ const RorUI = {
       k.vis = f('vis').checked;
       // bare punktene har typen i tabellen – en ledning beholder den den hadde
       if (f('punkttype')) k.punkttype = f('punkttype').value;
+      // bare ledningene har kolonnen «Kobles» – i målerekkefølge, eller til nærmeste (ingenting lagret)
+      if (f('trekk')) { if (f('trekk').value === 'rekke') k.trekk = 'rekke'; else delete k.trekk; }
       ut[kode] = k;
     }
     return ut;
@@ -1732,7 +1805,7 @@ const RorUI = {
     else for (const p of r.punkter) antall[p.kode] = (antall[p.kode] || 0) + 1;
     e.innerHTML = `<p class="notis">Hva hver kode${r.plan ? '' : ' i fila'} betyr. Endringene gjelder med en gang, og kan angres.</p>`
       // tabellen er bredere enn sidepanelet – da ruller den, ikke hele panelet
-      + `<div class="tabellrull">${this.kodetabellHtml(r.koder, antall, r.plan ? 'Rør' : 'Punkt')}</div>`
+      + `<div class="tabellrull">${this.kodetabellHtml(r.koder, antall, r.plan ? 'Rør' : 'Punkt', { kobles: !r.plan })}</div>`
       // grøfta og planreglene per kode betyr ingenting for en skisse, som ikke har høyder
       + (r.plan && r.plan.skisse ? '' : GroftUI.kodeHtml(r.koder))
       + (r.plan && !r.plan.skisse ? RorPlanUI.kodeHtml(r.koder) : '');
