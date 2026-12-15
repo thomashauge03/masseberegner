@@ -591,7 +591,7 @@ const RorUI = {
       <p class="notis">${harTerreng
         ? 'Høyden er terrenget her (DTM1). Rett den om du vet bedre – for en kum er det lokket.'
         : 'Terrenget er ikke hentet her – skriv høyden. For en kum er det lokket.'}
-        Punktet merkes som lagt til, ikke målt – også i SOSI-fila og den andre eksporten.</p>
+        Punktet merkes som lagt til, ikke målt, i KOF og LandXML. I SOSI-fila står det som et vanlig punkt.</p>
       <div class="knapperad" style="justify-content:flex-end">
         <button class="knapp" id="rorObjektAvbryt">Avbryt</button>
         <button class="knapp primaer" id="rorObjektOk">Legg inn</button>

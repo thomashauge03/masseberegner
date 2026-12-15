@@ -556,14 +556,17 @@ console.log('\nLegg inn punkt: en kum eller pumpestasjon som ikke er målt');
   const app = { P: { navn: 'Prøve', ror: r }, sone: 32 };
   const res = { type: 'ror', sone: 32, bygg, linjer: bygg.linjer, profiler: new Map(), kummer: [], bakkefaktor: 1 };
   const sos = RorEksport.sosi(app, res);
-  paastand('SOSI: pumpestasjonen med merknaden «Lagt til, ikke innmålt»',
-    /\.\.OBJTYPE Pumpestasjon\r\n\.\.NAVN "pumpestasjon"\r\n\.\.MERKNAD "Lagt til, ikke innmålt"\r\n\.\.NØH\r\n6500004000 500025000 101235/.test(sos), sos.slice(-300));
+  paastand('SOSI: pumpestasjonen står som et vanlig punkt – ingen merknad om at den er lagt til',
+    /\.\.OBJTYPE Pumpestasjon\r\n\.\.NAVN "pumpestasjon"\r\n\.\.NØH\r\n6500004000 500025000 101235/.test(sos)
+    && !/MERKNAD|innmålt|lagt til/i.test(sos), sos.slice(-300));
   paastand('KOF: hodet sier at punktet ikke er målt', /pumpestasjon \(Pumpestasjon\) – lagt til, ikke målt/.test(RorEksport.kof(app, res)));
   paastand('LandXML: desc sier det', /desc="Pumpestasjon – lagt til, ikke målt"/.test(RorEksport.landxml(app, res)));
   paastand('DXF: teksten sier det', /\npumpestasjon \(lagt til\)\r?\n/.test(RorEksport.dxf(app, res)));
   paastand('GeoJSON: lagt_til', RorEksport.geojson(app, res).features.some(f => f.properties.kode === 'pumpestasjon' && f.properties.lagt_til === true));
   paastand('svaret sier hvor mange som er lagt til', RorEksport.utelatt(app, res).some(m => /Med, men lagt til, ikke målt: 2 punkt/.test(m)),
     RorEksport.utelatt(app, res).join(' | '));
+  paastand('  og for SOSI at de står som vanlige punkt', RorEksport.utelatt(app, res, { sosi: true })
+    .some(m => /lagt til, ikke målt: 2 punkt .* står som vanlige punkt i fila/.test(m)));
   // et målt punkt får ingen merknad
   const m = lagRor();
   m.punkter.push(pkt('k', 9, 'kum', 3, 1, 100));

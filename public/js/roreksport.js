@@ -147,7 +147,7 @@ const RorEksport = (() => {
    * punkt som er slått av. Før falt de stille ut, og fila så komplett ut.
    * En linje per slags, med kodene og antallet.
    */
-  function utelatt(app, res) {
+  function utelatt(app, res, { sosi = false } = {}) {
     const r = app.P.ror;
     if (!r || res.plan || res.skisse || r.plan || !res.bygg) return [];
     const R = _ror(), koder = r.koder || {};
@@ -177,10 +177,13 @@ const RorEksport = (() => {
     if (alene.size) ut.push(`Ikke med: ${sum(alene)} rørpunkt som står alene og ikke er i noe rør (${liste(alene)})`);
     const avN = (r.punkter || []).filter(p => av.has(p.id)).length;
     if (avN) ut.push(`Ikke med: ${avN} punkt som er slått av`);
-    // med, men ikke målt: det brukeren har lagt inn selv – merket i fila også
+    /* med, men ikke målt: det brukeren har lagt inn selv. KOF og LandXML
+       merker det; i SOSI-fila står det som et vanlig punkt – den leveres som
+       om alt var målt, så det sies bare her, i svaret. */
     const lagt = new Map();
     for (const q of punktobjekter(app, res)) if (q.lagtTil) telle(lagt, q.kode);
-    if (lagt.size) ut.push(`Med, men ${IKKE_MAALT}: ${sum(lagt)} punkt (${liste(lagt)}) – merket i fila`);
+    if (lagt.size) ut.push(`Med, men ${IKKE_MAALT}: ${sum(lagt)} punkt (${liste(lagt)}) – `
+      + (sosi ? 'står som vanlige punkt i fila' : 'merket i fila'));
     return ut;
   }
 
@@ -608,8 +611,11 @@ const RorEksport = (() => {
     for (const q of innmalt ? punktobjekter(app, res) : []) {
       omr({ x: q.o, y: q.n });
       rader.push(`.PUNKT ${id++}:`, '..OBJTYPE ' + q.objtype, '..NAVN ' + E.sosiTekst(q.kode));
-      // et punkt brukeren har lagt inn, er ikke innmålt – det skal mottakeren se
-      if (q.lagtTil) rader.push('..MERKNAD ' + E.sosiTekst('Lagt til, ikke innmålt'));
+      /* INGEN MERKNAD OM AT PUNKTET ER LAGT TIL. SOSI-fila leveres som den
+         ferdige innmålingen: et punkt brukeren har lagt inn, står som et
+         vanlig punkt – akkurat som et flyttet punkt står der det ble flyttet,
+         og et punkt med ny høyde med den høyden. Svaret etter eksporten sier
+         hvor mange det er (`utelatt`). */
       rader.push('..NØH', `${cm(q.n)} ${cm(q.o)} ${cm(q.z)}`);
     }
     if (!Number.isFinite(minN)) throw new Error('Ingen rør å skrive');

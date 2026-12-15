@@ -1727,7 +1727,7 @@ Lengdene er langs bakken i kartet.</p>
         + ' (' + Math.round(innhold.length / 1024) + ' kB)');
     }, format === 'sosi'
       // SOSI-fila fra et innmålt anlegg har bare innmålingen – det som ikke er med, sies i svaret
-      ? (a, r) => RorEksport.sosiMerknader(a, r).concat(r.plan ? [] : RorEksport.utelatt(a, r))
+      ? (a, r) => RorEksport.sosiMerknader(a, r).concat(r.plan ? [] : RorEksport.utelatt(a, r, { sosi: true }))
       : RorEksport.mangler);
   },
 
@@ -2243,7 +2243,7 @@ ${tatt.map(x => x.bit.html).join('\n')}`;
         // SOSI-fila har bare innmålingen fra et innmålt anlegg – og sier da ingenting om gravebunnen
         if (ror) for (const m of (format === 'sosi' ? RorEksport.sosiMerknader : RorEksport.mangler)(a2, res)) notater.push(anleggsnavn + ': ' + m);
         // i SOSI står det som ikke er med, bare i svaret – fila har bare innmålingen
-        if (ror && format === 'sosi' && !res.plan) for (const m of RorEksport.utelatt(a2, res)) bareSvar.push(anleggsnavn + ': ' + m);
+        if (ror && format === 'sosi' && !res.plan) for (const m of RorEksport.utelatt(a2, res, { sosi: true })) bareSvar.push(anleggsnavn + ': ' + m);
         if (somKof) {
           const pre = merke;
           if (ror) {

@@ -13704,7 +13704,8 @@ ${rader.join('\n')}
       this.sjekk('  dialogen er lukket', document.getElementById('dialog').classList.contains('skjult'));
       this.sjekk('  kodetabellen har den som pumpestasjon', r().koder.pumpestasjon && r().koder.pumpestasjon.punkttype === 'pumpestasjon');
       const sos = RorEksport.sosi(App, App.resultat);
-      this.sjekk('  SOSI: som Pumpestasjon, merket lagt til', /\.\.OBJTYPE Pumpestasjon\r\n\.\.NAVN "pumpestasjon"\r\n\.\.MERKNAD "Lagt til, ikke innmålt"/.test(sos));
+      this.sjekk('  SOSI: som Pumpestasjon, uten merknad om at den er lagt til', /\.\.OBJTYPE Pumpestasjon\r\n\.\.NAVN "pumpestasjon"\r\n\.\.NØH/.test(sos)
+        && !/MERKNAD/.test(sos));
       // en ledningskode avvises i dialogen
       RorUI.kartklikk('rorObjekt', ll(35, 20));
       document.getElementById('rorObjektKode').value = '90PE';
