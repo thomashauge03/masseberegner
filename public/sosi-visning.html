@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOSI-visning – HM Grunnlag</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<!--
+  SOSI-VISNING: åpner en .sos-fil og viser BARE det som står i den – slik
+  mottakeren ser den. Den leser ikke prosjektet, bare teksten i fila, så det
+  som ikke er med (punkt som er slått av, koder uten «Med», et anlegg som
+  ikke telles), finnes heller ikke her.
+
+  Fila slippes på siden eller velges med knappen. `?fil=sti` åpner en fil
+  serveren har (til prøver). Ingenting sendes noe sted: fila leses i
+  nettleseren.
+-->
+<style>
+  :root {
+    --flate: #131316; --flate-opp: #1c1c20; --kant: #34343b; --kant-sterk: #55555f;
+    --blekk: #ecebe6; --blekk-svak: #a2a1a8; --raud: #d81e28; --skrift: system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--flate); color: var(--blekk); font: 14px/1.45 var(--skrift); }
+  .ramme { display: grid; grid-template-columns: 380px 1fr; height: 100%; }
+  aside { border-right: 2px solid var(--kant-sterk); overflow: auto; padding: 14px 14px 30px; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--blekk-svak); margin: 18px 0 6px; }
+  .notis { color: var(--blekk-svak); font-size: 12.5px; }
+  .merke { border-left: 5px solid var(--raud); background: var(--flate-opp); padding: 8px 10px; margin: 10px 0; font-size: 13px; }
+  .knapp { font: inherit; font-size: 13px; color: var(--blekk); background: var(--flate-opp); border: 2px solid var(--kant-sterk);
+    padding: 5px 10px; cursor: pointer; }
+  .knapp:hover { border-color: var(--blekk-svak); }
+  .knapp.primaer { background: var(--raud); border-color: var(--raud); color: #fff; }
+  .tall { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; }
+  .tall div { background: var(--flate-opp); border: 1px solid var(--kant); padding: 6px 8px; }
+  .tall b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .tall span { font-size: 11.5px; color: var(--blekk-svak); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 4px; border-bottom: 1px solid var(--kant); vertical-align: top; }
+  td.t { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.gruppe { cursor: pointer; }
+  tr.gruppe:hover td { background: var(--flate-opp); }
+  tr.av td { opacity: .45; }
+  .prikk { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; border: 1px solid #000; }
+  .prikk.rund { border-radius: 50%; }
+  #kart { height: 100%; background: #222; }
+  .slipp { position: fixed; inset: 0; background: rgba(216,30,40,.18); border: 4px dashed var(--raud); z-index: 2000;
+    display: none; align-items: center; justify-content: center; font-size: 22px; font-weight: 600; pointer-events: none; }
+  body.drar .slipp { display: flex; }
+  .tom { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 500; pointer-events: none; }
+  .tom div { background: var(--flate-opp); border: 2px solid var(--kant-sterk); padding: 18px 22px; max-width: 420px; text-align: center; pointer-events: auto; }
+  .kartbit { position: relative; height: 100%; }
+  #detalj { white-space: pre; font: 12px/1.4 ui-monospace, Consolas, monospace; background: #0d0d10; border: 1px solid var(--kant);
+    padding: 8px; max-height: 260px; overflow: auto; }
+  #raa { white-space: pre; font: 11.5px/1.35 ui-monospace, Consolas, monospace; background: #0d0d10; border: 1px solid var(--kant);
+    padding: 8px; max-height: 420px; overflow: auto; display: none; }
+  .feil { color: #ff8a8a; }
+  .leaflet-tooltip { font: 12.5px/1.35 var(--skrift); }
+  @media (max-width: 760px) {
+    .ramme { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
+    .kartbit { grid-row: 1; } aside { grid-row: 2; border-right: 0; border-top: 2px solid var(--kant-sterk); }
+  }
+</style>
+</head>
+<body>
+<div class="slipp">Slipp SOSI-fila her</div>
+<div class="ramme">
+  <aside>
+    <h1>SOSI-visning</h1>
+    <div class="notis" id="filnavn">Ingen fil åpnet</div>
+    <div class="merke">Her vises <b>bare det som står i fila</b> – slik mottakeren ser den. Det som ikke er med, finnes ikke her.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="knapp primaer" id="velg">📂 Åpne .sos-fil</button>
+      <button class="knapp" id="visRaa" disabled>Vis fila som tekst</button>
+      <input type="file" id="fil" accept=".sos,.SOS,text/plain" hidden>
+    </div>
+    <div id="innhold"></div>
+    <h2 id="detaljTittel" hidden>Valgt objekt</h2>
+    <div id="detalj" hidden></div>
+    <h2 id="raaTittel" hidden>Fila som tekst</h2>
+    <div id="raa"></div>
+  </aside>
+  <div class="kartbit">
+    <div id="kart"></div>
+    <div class="tom" id="tom"><div><b>Slipp en .sos-fil her</b><br><span class="notis">eller trykk «Åpne .sos-fil». Fila leses bare her i nettleseren.</span></div></div>
+  </div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/sosilesing.js"></script>
+<script>
+'use strict';
+/* Fargene etter ledningstypen, som i programmet; ukjent er grå. */
+const FARGE = { 'Vann': '#2f80ed', 'Spillvann': '#d9822b', 'Overvann': '#27ae60', 'Drens': '#9b8afb',
+  'Kabelrør': '#e9c46a', 'Felles avløp': '#c0392b' };
+const PUNKTFARGE = '#f2f2f2';
+const tall = (v, d = 0) => v.toLocaleString('nb-NO', { minimumFractionDigits: d, maximumFractionDigits: d });
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const kart = L.map('kart', { zoomControl: true, maxZoom: 23 }).setView([60, 9], 5);
+const bakgrunner = {
+  'Gråtone': L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topograatone/default/webmercator/{z}/{y}/{x}.png',
+    { maxZoom: 23, maxNativeZoom: 18, attribution: '© Kartverket' }),
+  'Kart': L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png',
+    { maxZoom: 23, maxNativeZoom: 18, attribution: '© Kartverket' })
+};
+bakgrunner['Gråtone'].addTo(kart);
+L.control.layers(bakgrunner, null, { position: 'topright' }).addTo(kart);
+const lag = L.layerGroup().addTo(kart);
+const knekker = L.layerGroup();
+let fil = null, grupper = [], valgt = null;
+
+function vis(tekst, navn) {
+  let les;
+  try { les = SOSI.les(tekst); }
+  catch (e) { document.getElementById('innhold').innerHTML = `<p class="feil">Klarte ikke lese fila: ${esc(e.message)}</p>`; return; }
+  const sone = SOSI.SONE[les.hode.koordsys];
+  fil = { navn, tekst, les, sone };
+  document.getElementById('filnavn').textContent = navn;
+  document.getElementById('tom').style.display = 'none';
+  document.getElementById('visRaa').disabled = false;
+  document.getElementById('raa').textContent = tekst;
+  lag.clearLayers(); knekker.clearLayers();
+  if (!sone) {
+    document.getElementById('innhold').innerHTML = `<p class="feil">Ukjent koordinatsystem (KOORDSYS ${esc(les.hode.koordsys)}) – kan ikke tegnes.</p>`;
+    return;
+  }
+  const enhet = les.hode.enhet || 1;
+  // hvert objekt: koordinatene i meter, og stedet i kartet
+  for (const o of les.objekter) {
+    o.xy = o.noh.map(t => ({ n: t[0] * enhet, o: t[1] * enhet, z: t.length > 2 ? t[2] * enhet : NaN }));
+    o.ll = o.xy.map(q => { const g = Geo.fraUtm(q.o, q.n, sone); return [g.lat, g.lon]; });
+    o.lengde = o.type === 'KURVE' ? SOSI.lengde(o.xy) : 0;
+  }
+  // gruppert etter navnet, som kodene i programmet
+  const map = new Map();
+  for (const o of les.objekter) {
+    const e = o.egenskaper;
+    const nokkel = o.type + '|' + (e.NAVN || e.OBJTYPE || '(uten navn)');
+    if (!map.has(nokkel)) map.set(nokkel, { type: o.type, navn: e.NAVN || e.OBJTYPE || '(uten navn)', objtype: e.OBJTYPE,
+      ledningstype: e.LEDNINGSTYPE, diameter: e.DIAMETER, objekter: [], lengde: 0, punkt: 0, synlig: true, lag: L.layerGroup() });
+    const g = map.get(nokkel);
+    g.objekter.push(o); g.lengde += o.lengde; g.punkt += o.xy.length;
+  }
+  grupper = [...map.values()].sort((a, b) => (a.type === b.type ? 0 : a.type === 'KURVE' ? -1 : 1) || a.navn.localeCompare(b.navn, 'nb'));
+  const ramme = L.latLngBounds([]);
+  for (const g of grupper) {
+    for (const o of g.objekter) {
+      if (!o.ll.length) continue;
+      const tips = `<b>${esc(o.egenskaper.NAVN || '')}</b> · ${esc(o.egenskaper.OBJTYPE || o.type)}`
+        + (o.egenskaper.DIAMETER ? ` · Ø${esc(o.egenskaper.DIAMETER)}` : '')
+        + (o.type === 'KURVE' ? ` · ${tall(o.lengde, 1)} m · ${o.xy.length} punkt` : ` · ${tall(o.xy[0].z, 2)} moh`)
+        + `<br><span style="opacity:.7">.${o.type} ${o.id}</span>`;
+      let el;
+      if (o.type === 'KURVE' && o.ll.length > 1) {
+        const d = +o.egenskaper.DIAMETER || 50;
+        el = L.polyline(o.ll, { color: FARGE[o.egenskaper.LEDNINGSTYPE] || '#9a9aa3', weight: Math.max(2.5, Math.min(7, 1.5 + d / 45)), opacity: .95 });
+        for (const p of o.ll) L.circleMarker(p, { radius: 2.5, color: '#000', weight: 1, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(knekker);
+      } else {
+        el = L.circleMarker(o.ll[0], { radius: 4, color: '#000', weight: 1.5, fillColor: PUNKTFARGE, fillOpacity: 1 });
+      }
+      el.bindTooltip(tips, { sticky: true }).on('click', () => velg(o, el)).addTo(g.lag);
+      o.el = el;
+      for (const p of o.ll) ramme.extend(p);
+    }
+    g.lag.addTo(lag);
+  }
+  if (ramme.isValid()) kart.fitBounds(ramme, { padding: [30, 30] });
+  oppdaterKnekker();
+  tegnListe();
+}
+
+function tegnListe() {
+  const { hode, objekter } = fil.les;
+  const kurver = objekter.filter(o => o.type === 'KURVE'), punkt = objekter.filter(o => o.type === 'PUNKT');
+  const lengde = kurver.reduce((s, o) => s + o.lengde, 0);
+  const merknader = objekter.filter(o => o.egenskaper.MERKNAD).length + hode.kommentarer.length;
+  const rad = g => {
+    const farge = g.type === 'KURVE' ? (FARGE[g.ledningstype] || '#9a9aa3') : PUNKTFARGE;
+    return `<tr class="gruppe${g.synlig ? '' : ' av'}" data-g="${grupper.indexOf(g)}">
+      <td><input type="checkbox" ${g.synlig ? 'checked' : ''} data-vis="${grupper.indexOf(g)}" aria-label="Vis ${esc(g.navn)}"></td>
+      <td><span class="prikk${g.type === 'PUNKT' ? ' rund' : ''}" style="background:${farge}"></span>${esc(g.navn)}
+        <div class="notis">${esc(g.objtype || '')}${g.ledningstype ? ' · ' + esc(g.ledningstype) : ''}${g.diameter ? ' · Ø' + esc(g.diameter) : ''}</div></td>
+      <td class="t">${g.objekter.length}</td>
+      <td class="t">${g.type === 'KURVE' ? tall(g.lengde, 1) + ' m' : ''}</td></tr>`;
+  };
+  document.getElementById('innhold').innerHTML = `
+    <div class="tall">
+      <div><b>${kurver.length}</b><span>ledninger (.KURVE)</span></div>
+      <div><b>${punkt.length}</b><span>punkt (.PUNKT)</span></div>
+      <div><b>${tall(lengde, 0)}</b><span>meter ledning</span></div>
+    </div>
+    <p class="notis">UTM ${fil.sone} (KOORDSYS ${hode.koordsys}) · enhet ${String(hode.enhet).replace('.', ',')} m
+      · ${merknader ? `<b>${merknader} merknad${merknader > 1 ? 'er' : ''}/kommentar${merknader > 1 ? 'er' : ''} i fila</b>` : 'ingen merknader eller kommentarer i fila'}</p>
+    <h2>Ledninger</h2>
+    <table><thead><tr><th></th><th>Navn</th><th class="t">Stk</th><th class="t">Lengde</th></tr></thead>
+      <tbody>${grupper.filter(g => g.type === 'KURVE').map(rad).join('') || '<tr><td colspan="4" class="notis">Ingen</td></tr>'}</tbody></table>
+    <h2>Punkt</h2>
+    <table><thead><tr><th></th><th>Navn</th><th class="t">Stk</th><th></th></tr></thead>
+      <tbody>${grupper.filter(g => g.type !== 'KURVE').map(rad).join('') || '<tr><td colspan="4" class="notis">Ingen</td></tr>'}</tbody></table>
+    ${hode.kommentarer.length ? `<h2>Kommentarer i fila</h2><p class="notis">${hode.kommentarer.map(esc).join('<br>')}</p>` : ''}`;
+  for (const c of document.querySelectorAll('[data-vis]')) {
+    c.onclick = e => e.stopPropagation();
+    c.onchange = () => {
+      const g = grupper[+c.dataset.vis];
+      g.synlig = c.checked;
+      if (g.synlig) g.lag.addTo(lag); else lag.removeLayer(g.lag);
+      c.closest('tr').classList.toggle('av', !g.synlig);
+    };
+  }
+  for (const tr of document.querySelectorAll('tr.gruppe')) {
+    tr.onclick = () => {
+      const g = grupper[+tr.dataset.g];
+      const b = L.latLngBounds(g.objekter.flatMap(o => o.ll));
+      if (b.isValid()) kart.fitBounds(b, { padding: [50, 50], maxZoom: 20 });
+      if (g.objekter.length === 1) velg(g.objekter[0], g.objekter[0].el);
+    };
+  }
+}
+
+function velg(o, el) {
+  if (valgt && valgt.el && valgt.el.setStyle) valgt.el.setStyle(valgt.stil);
+  valgt = { el, stil: el.options ? { color: el.options.color, weight: el.options.weight } : null };
+  if (el.setStyle) el.setStyle({ color: '#ffffff', weight: (el.options.weight || 3) + 2 });
+  if (el.bringToFront) el.bringToFront();
+  document.getElementById('detaljTittel').hidden = false;
+  const d = document.getElementById('detalj');
+  d.hidden = false;
+  // akkurat slik objektet står i fila
+  d.textContent = o.tekst;
+}
+
+function oppdaterKnekker() {
+  if (kart.getZoom() >= 19) knekker.addTo(kart); else kart.removeLayer(knekker);
+}
+kart.on('zoomend', oppdaterKnekker);
+
+async function apneFil(f) {
+  const buf = await f.arrayBuffer();
+  let tekst = new TextDecoder('utf-8').decode(buf);
+  // en eldre fil i ISO 8859-1 gir erstatningstegn – les den slik i stedet
+  if (tekst.includes('�')) tekst = new TextDecoder('iso-8859-1').decode(buf);
+  vis(tekst, f.name);
+}
+document.getElementById('velg').onclick = () => document.getElementById('fil').click();
+document.getElementById('fil').onchange = e => { const f = e.target.files[0]; if (f) apneFil(f); e.target.value = ''; };
+document.getElementById('visRaa').onclick = () => {
+  const r = document.getElementById('raa'), apen = r.style.display === 'block';
+  r.style.display = apen ? 'none' : 'block';
+  document.getElementById('raaTittel').hidden = apen;
+  document.getElementById('visRaa').textContent = apen ? 'Vis fila som tekst' : 'Skjul teksten';
+};
+let dybde = 0;
+addEventListener('dragenter', e => { e.preventDefault(); dybde++; document.body.classList.add('drar'); });
+addEventListener('dragleave', () => { if (--dybde <= 0) { dybde = 0; document.body.classList.remove('drar'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault(); dybde = 0; document.body.classList.remove('drar');
+  const f = e.dataTransfer && e.dataTransfer.files[0];
+  if (f) apneFil(f);
+});
+/* FRA APPEN: «Se hva som står i SOSI-fila» åpner siden med #fra-appen, og
+   fila hentes fra vinduet som åpnet den – den samme teksten som ble lastet ned. */
+if (location.hash === '#fra-appen') {
+  let s = null;
+  try { s = window.opener && window.opener.Rapport && window.opener.Rapport._sisteSosi; } catch (e) { s = null; }
+  // ellers fra lageret – bare om den er fersk, og den slettes straks
+  try {
+    const l = JSON.parse(localStorage.getItem('hm_sosiVisning') || 'null');
+    localStorage.removeItem('hm_sosiVisning');
+    if (!s && l && Date.now() - l.tid < 120000) s = l;
+  } catch (e) { /* ingenting der */ }
+  if (s && s.tekst) vis(s.tekst, s.navn);
+  else document.getElementById('innhold').innerHTML = '<p class="notis">Fant ikke fila fra appen – slipp .sos-fila her i stedet.</p>';
+}
+const sti = new URLSearchParams(location.search).get('fil');
+if (sti && /^\/?[\w\-./]+\.sos$/i.test(sti) && !sti.includes('..')) {
+  fetch(sti).then(r => (r.ok ? r.text() : Promise.reject(new Error(r.status)))).then(t => vis(t, sti.split('/').pop()))
+    .catch(e => { document.getElementById('innhold').innerHTML = `<p class="feil">Fant ikke ${esc(sti)} (${esc(e.message)})</p>`; });
+}
+</script>
+</body>
+</html>

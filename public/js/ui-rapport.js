@@ -1374,6 +1374,19 @@ Lengdene er langs bakken i kartet.</p>
     const boks = document.getElementById('eksportsvar');
     if (boks) {
       boks.innerHTML = `<div class="${feil ? 'merke-varsel' : ''}">${feil ? '⚠ ' : ''}${escapeHtml(tekst)}</div>`;
+      /* SE HVA SOM STÅR I SOSI-FILA: rett etter en SOSI-eksport en knapp som
+         åpner fila i SOSI-visningen – den leser bare teksten, slik mottakeren
+         får den. Fila går rett til vinduet (`window.opener`), og lagres ikke. */
+      const s = this._sisteSosi;
+      if (s && Date.now() - s.tid < 5000) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'knapp liten';
+        b.id = 'knappSeSosi';
+        b.textContent = '👁 Se hva som står i SOSI-fila';
+        b.onclick = () => this.seSosi();
+        boks.appendChild(b);
+      }
     }
     this.app.status((feil ? '⚠ ' : '') + tekst);
   },
@@ -1413,7 +1426,20 @@ Lengdene er langs bakken i kartet.</p>
     return Lager.filnavn(this.app.P.navn) + (ekstra || '');
   },
 
+  /** Åpner SOSI-visningen med fila som sist ble eksportert – se sosi-visning.html. */
+  seSosi() {
+    const s = this._sisteSosi;
+    if (!s) return;
+    /* Også i lageret, kort: åpnes siden i samme fane eller uten `opener`,
+       henter den fila derfra – og sletter den med en gang den er lest. */
+    try { localStorage.setItem('hm_sosiVisning', JSON.stringify({ navn: s.navn, tekst: s.tekst, tid: Date.now() })); } catch (e) { /* fullt: opener holder */ }
+    const v = window.open('sosi-visning.html#fra-appen', '_blank');
+    if (!v) this.app.status('Nettleseren blokkerte nytt vindu – åpne sosi-visning.html og slipp fila der');
+  },
+
   lastNed(navn, innhold, type = 'text/csv;charset=utf-8') {
+    // den siste SOSI-fila, til «Se hva som står i SOSI-fila» – bare i minnet
+    if (/\.sos$/i.test(navn)) this._sisteSosi = { navn, tekst: String(innhold), tid: Date.now() };
     /* Byte order mark hører til CSV-ene: uten den viser Excel æ, ø og å feil.
        Foran GeoJSON knekker den JSON.parse, og foran DXF og SOSI star den i
        veien for lesere som forventer et bestemt første tegn. */
