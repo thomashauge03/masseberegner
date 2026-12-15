@@ -56,6 +56,12 @@
   #raa { white-space: pre; font: 11.5px/1.35 ui-monospace, Consolas, monospace; background: #0d0d10; border: 1px solid var(--kant);
     padding: 8px; max-height: 420px; overflow: auto; display: none; }
   .feil { color: #ff8a8a; }
+  .pdfvalg { background: var(--flate-opp); border: 2px solid var(--kant-sterk); padding: 10px 12px; margin: 14px 0 4px; }
+  .pdfvalg h2 { margin-top: 0; }
+  .pdfvalg label { display: block; margin: 5px 0; font-size: 13px; }
+  .pdfvalg select { font: inherit; font-size: 13px; background: var(--flate); color: var(--blekk); border: 1px solid var(--kant-sterk); padding: 2px 4px; }
+  .pdfvalg .rad { display: flex; gap: 12px; flex-wrap: wrap; }
+  .pdfvalg .knapp { margin-top: 8px; }
   .leaflet-tooltip { font: 12.5px/1.35 var(--skrift); }
   @media (max-width: 760px) {
     .ramme { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
@@ -75,6 +81,21 @@
       <button class="knapp" id="visRaa" disabled>Vis fila som tekst</button>
       <input type="file" id="fil" accept=".sos,.SOS,text/plain" hidden>
     </div>
+    <div class="pdfvalg" id="pdfValg" hidden>
+      <h2>PDF av fila</h2>
+      <div class="rad">
+        <label>Papir <select id="pdfPapir"><option value="A3">A3</option><option value="A4">A4</option></select></label>
+        <label>Kart <select id="pdfMalestokk">
+          <option value="auto">kartblad i 1:1000</option>
+          <option value="500">kartblad i 1:500</option>
+          <option value="en">alt på ett ark</option>
+        </select></label>
+      </div>
+      <label><input type="checkbox" id="pdfPerType"> ett kart per ledning i tillegg</label>
+      <label><input type="checkbox" id="pdfBakgrunn" checked> bakgrunnskart fra Kartverket</label>
+      <button class="knapp primaer" id="lagPdf">📄 Lag PDF</button>
+      <div class="notis" id="pdfSvar" aria-live="polite">Ledningene som er huket av i lista, med navnet langs ledningen, og kummene og pumpestasjonene. Først et oversiktskart, så kartbladene.</div>
+    </div>
     <div id="innhold"></div>
     <h2 id="detaljTittel" hidden>Valgt objekt</h2>
     <div id="detalj" hidden></div>
@@ -89,12 +110,18 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/sosilesing.js"></script>
+<script src="js/pdfeksport.js"></script>
+<script src="js/rorkart.js"></script>
+<script src="js/rorlengde.js"></script>
+<script src="js/ui-rorkart.js"></script>
 <script>
 'use strict';
 /* Fargene etter ledningstypen, som i programmet; ukjent er grå. */
 const FARGE = { 'Vann': '#2f80ed', 'Spillvann': '#d9822b', 'Overvann': '#27ae60', 'Drens': '#9b8afb',
   'Kabelrør': '#e9c46a', 'Felles avløp': '#c0392b' };
 const PUNKTFARGE = '#f2f2f2';
+// teksten under «Lag PDF» før noe er laget – den kommer tilbake når en ny fil åpnes
+const PDF_START = document.getElementById('pdfSvar').textContent;
 const tall = (v, d = 0) => v.toLocaleString('nb-NO', { minimumFractionDigits: d, maximumFractionDigits: d });
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -120,6 +147,8 @@ function vis(tekst, navn) {
   document.getElementById('filnavn').textContent = navn;
   document.getElementById('tom').style.display = 'none';
   document.getElementById('visRaa').disabled = false;
+  document.getElementById('pdfValg').hidden = false;
+  document.getElementById('pdfSvar').textContent = PDF_START;
   document.getElementById('raa').textContent = tekst;
   lag.clearLayers(); knekker.clearLayers();
   if (!sone) {
@@ -170,6 +199,57 @@ function vis(tekst, navn) {
   oppdaterKnekker();
   tegnListe();
 }
+
+/**
+ * PDF AV FILA: rørkartet appen lager (rorkart.js) – men tegnet av det som
+ * står i SOSI-fila, ikke av prosjektet. Ledningene som er huket av i lista,
+ * med navnet langs ledningen og farge per ledning, kummene som ringer, og
+ * tegnforklaringen med lengdene. Et oversiktskart først, så kartbladene.
+ */
+async function lagPdf() {
+  const knapp = document.getElementById('lagPdf'), svar = document.getElementById('pdfSvar');
+  if (!fil || !fil.sone) return;
+  const navn = new Set(grupper.filter(g => g.type === 'KURVE' && g.synlig).map(g => g.navn));
+  if (!navn.size) { svar.textContent = 'Huk av minst én ledning i lista'; return; }
+  const valg = { koder: [...navn], papir: document.getElementById('pdfPapir').value,
+    malestokk: document.getElementById('pdfMalestokk').value, perType: document.getElementById('pdfPerType').checked, tekst: true };
+  knapp.disabled = true;
+  try {
+    const data = SOSI.tilKart(fil.les, { prosjekt: fil.navn.replace(/\.sos$/i, '').replace(/_/g, ' '), navn });
+    // tegnforklaringen i samme rekkefølge som lista
+    valg.koder = grupper.filter(g => g.type === 'KURVE' && navn.has(g.navn)).map(g => g.navn);
+    const sidene = Rorkart.sider(data, valg);
+    const bakgrunner = new Map();
+    let mangler = 0;
+    if (document.getElementById('pdfBakgrunn').checked) {
+      for (let i = 0; i < sidene.length; i++) {
+        // kom ikke bakgrunnen for én side, prøves ikke de neste – nettet svikter for dem også
+        if (mangler) { mangler++; continue; }
+        svar.textContent = `Henter bakgrunnskart ${i + 1} av ${sidene.length}…`;
+        const b = await RorkartUI.hentBakgrunn(Rorkart.flisplan(sidene[i].utsnitt, data.sone, 'topograatone'));
+        if (b) bakgrunner.set(i, b); else mangler++;
+      }
+    }
+    svar.textContent = 'Tegner PDF-en…';
+    const P = Rorkart.lagPdf(data, valg, sidene, bakgrunner, mangler ? 'Bakgrunnskartet kunne ikke hentes' : null);
+    const bytes = await P.bygg();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    a.download = fil.navn.replace(/\.sos$/i, '') + '_kart.pdf';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    window._sistePdf = { navn: a.download, sider: P.sider.length, bytes: bytes.length };
+    svar.textContent = `${a.download} lastet ned · ${P.sider.length} side${P.sider.length === 1 ? '' : 'r'} · ${(bytes.length / 1024).toFixed(0)} kB`
+      + ` · ${navn.size} ledningstype${navn.size === 1 ? '' : 'r'}, ${data.kummer.length} kummer/pumpestasjoner`
+      + (mangler ? ` · bakgrunnskartet kunne ikke hentes for ${mangler} av ${sidene.length}` : '');
+  } catch (e) {
+    console.error(e);
+    svar.textContent = 'Klarte ikke å lage PDF-en: ' + e.message;
+  } finally {
+    knapp.disabled = false;
+  }
+}
+document.getElementById('lagPdf').onclick = lagPdf;
 
 function tegnListe() {
   const { hode, objekter } = fil.les;

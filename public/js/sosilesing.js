@@ -63,6 +63,63 @@ const SOSI = {
     let s = 0;
     for (let i = 1; i < xy.length; i++) s += Math.hypot(xy[i].n - xy[i - 1].n, xy[i].o - xy[i - 1].o);
     return s;
+  },
+
+  /* LEDNINGSTYPEN I FILA → fargefamilien i rørkartet (Rorkart.FAMILIER). */
+  SYSTEM: { 'Vann': 'vann', 'Spillvann': 'spill', 'Overvann': 'overvann', 'Drens': 'drens',
+    'Kabelrør': 'kabel', 'Felles avløp': 'felles' },
+
+  /**
+   * RØRKARTET AV FILA: det Rorkart.lagPdf tegner – ledningene med navnet som
+   * rørtype, og kummene og pumpestasjonene som ringer. Bare det som står i
+   * fila; de andre punktene (muffer, bend, anboringer) er ikke med på kartet.
+   *
+   * En kum hører til ledningen som går nærmest innen to meter, som i appen,
+   * så den står på typesiden til den ledningen – og er bare med når den er
+   * valgt. En kum uten ledning innen to meter står bare på oversikten.
+   * @param {{hode, objekter}} les  fra `les`
+   * @param {{prosjekt?:string, navn?:Set<string>}} [o]  `navn` – bare disse ledningene
+   */
+  tilKart(les, o = {}) {
+    const enhet = les.hode.enhet || 1, sone = this.SONE[les.hode.koordsys];
+    if (!sone) throw new Error('Ukjent koordinatsystem (KOORDSYS ' + les.hode.koordsys + ')');
+    const xy = obj => obj.noh.map(t => ({ x: t[1] * enhet, y: t[0] * enhet }));
+    const linjer = [], kummer = [], koder = {};
+    for (const obj of les.objekter) {
+      if (obj.type !== 'KURVE' || obj.noh.length < 2) continue;
+      const e = obj.egenskaper, kode = e.NAVN || e.OBJTYPE || '(uten navn)';
+      const p = xy(obj), system = this.SYSTEM[e.LEDNINGSTYPE] || '', dim = +e.DIAMETER || 0;
+      let lengde = 0;
+      for (let i = 1; i < p.length; i++) lengde += Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+      linjer.push({ kode, kilde: 'innmalt', xy: p, lengde, dim, system });
+    }
+    const tilStrekk = (q, a, b) => {
+      const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / L)) : 0;
+      return Math.hypot(q.x - a.x - t * dx, q.y - a.y - t * dy);
+    };
+    for (const obj of les.objekter) {
+      const t = obj.egenskaper.OBJTYPE;
+      if (obj.type !== 'PUNKT' || !obj.noh.length || (t !== 'Kum' && t !== 'Pumpestasjon')) continue;
+      const q = xy(obj)[0];
+      let best = null, bd = 2;
+      for (const l of linjer) {
+        for (let i = 1; i < l.xy.length; i++) {
+          const d = tilStrekk(q, l.xy[i - 1], l.xy[i]);
+          if (d < bd) { bd = d; best = l; }
+        }
+      }
+      kummer.push({ x: q.x, y: q.y, d: 1, kilde: 'innmalt', kode: best ? best.kode : null, navn: obj.egenskaper.NAVN || t });
+    }
+    /* BARE DE VALGTE LEDNINGENE – og kummene på dem. Kummen finner ledningen
+       sin blant alle først: ellers ble kummen på en ledning som ikke er valgt,
+       en kum uten ledning, og sto på kartet likevel. */
+    const med = l => !o.navn || o.navn.has(l.kode);
+    const valgte = linjer.filter(med);
+    for (const l of valgte) if (!koder[l.kode]) koder[l.kode] = { system: l.system, dim: l.dim };
+    const d = new Date();
+    return { prosjekt: o.prosjekt || '', sone, linjer: valgte, kummer: kummer.filter(k => k.kode == null || med(k)), koder,
+      dato: `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}` };
   }
 };
 
