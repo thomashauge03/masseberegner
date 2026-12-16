@@ -13497,6 +13497,27 @@ ${rader.join('\n')}
       App.visMalfane();
       this.sjekk('knappen vises for et innmålt røranlegg', App.erRor() && synlig('knappEksportGemini'));
       this.sjekk('  og den heter «Til Gemini VA (.gmi / SOSI – TT-format)»', /Til Gemini VA \(\.gmi \/ SOSI – TT-format\)/.test(id('knappEksportGemini').textContent));
+      /* «ALLE I PROSJEKTET»: der lette man etter TT-formatet og fant bare
+         «Kartdata, alle (SOSI)». Knappen står der også, sier at den gjelder
+         ett anlegg, og et klikk går over til «Dette anlegget» med røranlegget. */
+      {
+        const rorId = App.P.aktivt;
+        if (!App.P.anlegg.some(a => a.type === 'veg')) { App.P.anlegg.push(App.nyttAnlegg('veg', 'Veg', 'gm-veg')); App.visAnleggsvelger(); }
+        const vegId = App.P.anlegg.find(a => a.type === 'veg').id;
+        App.byttAnlegg(vegId);
+        await this.vent(200);                    // et tomt veganlegg regnes aldri ut
+        App.settEksportomfang('alle');
+        this.sjekk('«Alle i prosjektet»: Gemini-knappen står der, for ett anlegg', synlig('knappEksportGemini')
+          && /TT-format\), ett anlegg$/.test(id('knappEksportGemini').textContent), id('knappEksportGemini').textContent);
+        this.sjekk('  og «Kartdata, alle (SOSI)» sier at den ikke er TT-formatet', /ikke TT-formatet/.test(id('knappEksportSosi').title));
+        id('knappEksportGemini').click();
+        for (let i = 0; i < 100 && !id('geminiAvbryt'); i++) await this.vent(100);
+        this.sjekk('  et klikk åpner skjemaet for røranlegget, under «Dette anlegget»',
+          !!id('geminiAvbryt') && App.P.aktivt === rorId && !App.alleAnlegg(), App.P.aktivt + ' ' + App.alleAnlegg());
+        if (id('geminiAvbryt')) id('geminiAvbryt').click();
+        await this.vent(50);
+        await this.ventPaBeregning(30000);
+      }
 
       // åpne dialogen med knappen
       id('knappEksportGemini').click();

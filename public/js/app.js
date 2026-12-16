@@ -6562,6 +6562,10 @@ const App = {
       'Linjer og flater, alle (LandXML)', 'Rørene som 3D-linjer (LandXML)'));
     tekst('knappEksportSosi', navn('Kartdata (SOSI)', 'Tomteflate (SOSI)',
       'Kartdata, alle (SOSI)', 'Rørene som kartdata (SOSI)'));
+    {
+      const k = document.getElementById('knappEksportSosi');
+      if (k) k.title = 'Vårt eget kartformat – ikke TT-formatet. Til kommunen (Gemini VA): «Til Gemini VA (.gmi / SOSI – TT-format)»';
+    }
     tekst('knappEksportDxf', navn('Tegning (DXF)', 'Tegning av tomta (DXF)',
       'Tegning, alle (DXF)', 'Tegning av rørene (DXF)'));
     tekst('knappEksportStikning', navn('Stikningsdata (CSV)', 'Stikningspunkt (CSV)',
@@ -6580,8 +6584,15 @@ const App = {
     // oversiktskartet tegner alle røranleggene, så det er der når prosjektet har ett
     vis('#knappEksportRorkart', this.P.anlegg.some(a => a.type === 'ror'));
     /* Gemini VA-fila er for ett innmålt røranlegg – det man står i. Den finnes
-       ikke for hele prosjektet: hvert anlegg har sine egne innstillinger. */
-    vis('#knappEksportGemini', ror && !alle && !!this.P.ror && !this.P.ror.plan);
+       ikke for hele prosjektet: hvert anlegg har sine egne innstillinger. Men
+       knappen står også under «Alle i prosjektet» når prosjektet har et
+       innmålt røranlegg – ellers lette man etter TT-formatet der og fant bare
+       «Kartdata, alle (SOSI)», som er vårt eget kartformat. Der sier den at den
+       gjelder ett anlegg, og et klikk går over til «Dette anlegget». */
+    const innmaltRor = a => a && a.type === 'ror' && !!a.ror && !a.ror.plan;
+    vis('#knappEksportGemini', alle ? this.P.anlegg.some(innmaltRor) : ror && !!this.P.ror && !this.P.ror.plan);
+    tekst('knappEksportGemini', alle ? 'Til Gemini VA (.gmi / SOSI – TT-format), ett anlegg'
+      : 'Til Gemini VA (.gmi / SOSI – TT-format)');
     /* RAPPORTKNAPPEN LIGGER I TOPPLINJA, BRYTEREN INNE I EKSPORTFANEN.
        En knapp som gjør to forskjellige ting etter en innstilling man ikke ser
        derfra, er en knapp man ikke kan stole på. Derfor sier den selv hva den
@@ -8816,7 +8827,24 @@ const App = {
     id('knappEksportRutenett').onclick = () => this.alleAnlegg()
       ? Rapport.eksporterCsvAlle('rutenett') : Rapport.eksportRutenett();
     id('knappEksportRorkart').onclick = () => RorkartUI.apne();
-    id('knappEksportGemini').onclick = () => GeminiUI.apne();
+    id('knappEksportGemini').onclick = async () => {
+      if (this.alleAnlegg()) {
+        // fila er for ett innmålt røranlegg: det man står i, eller det eneste
+        const innmalt = this.P.anlegg.filter(a => a.type === 'ror' && a.ror && !a.ror.plan);
+        const aktivt = innmalt.find(a => a.id === this.P.aktivt);
+        if (!aktivt && innmalt.length !== 1) {
+          Rapport.eksportsvar('Til Gemini VA lages for ett innmålt røranlegg – velg det i anleggslista, så «Dette anlegget».', true);
+          return;
+        }
+        this.settEksportomfang('dette');
+        if (!aktivt) {
+          this.byttAnlegg(innmalt[0].id);
+          // utregningen av det nye anlegget går for seg selv; skjemaet trenger den
+          for (let i = 0; i < 100 && !this.resultat; i++) await new Promise(r => setTimeout(r, 100));
+        }
+      }
+      GeminiUI.apne();
+    };
     id('verktoyRorKart').onclick = () => RorkartUI.apne();
     id('knappKontroller').onclick = () => this.kontrollerHoyder();
 
