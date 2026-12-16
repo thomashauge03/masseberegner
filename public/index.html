@@ -1556,6 +1556,13 @@
 <script src="js/ui-steg.js"></script>
 <script src="js/ui-innlogging.js"></script>
 <script src="js/app.js"></script>
-<script src="js/nettlesertest.js"></script>
+<!-- Nettlesertesten er 1 MB og brukes bare med ?test=1. Før ble den lastet for
+     alle, før innloggingen. document.write holder den synkron og sist i
+     rekka, akkurat som den sto, så testen ser alt den så før. -->
+<script>
+  if (new URLSearchParams(location.search).get('test') === '1') {
+    document.write('<script src="js/nettlesertest.js"><\/script>');
+  }
+</script>
 </body>
 </html>

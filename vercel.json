@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node bygg.mjs",
   "outputDirectory": "public",
   "functions": {
     "api/**/*.js": {
@@ -11,7 +12,10 @@
     {
       "source": "/api/dtm/flis",
       "headers": [
-        { "key": "Access-Control-Allow-Origin", "value": "*" }
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
       ]
     }
   ]
