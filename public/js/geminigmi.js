@@ -30,7 +30,8 @@ const GeminiGmi = (() => {
   /* KODELISTENE – verdien i fila og teksten dialogen viser. */
   const KODER = {
     ledning: [['VL', 'VL – vannledning'], ['SP', 'SP – spillvann'], ['SPP', 'SPP – spillvann, pumpeledning'],
-      ['OV', 'OV – overvann'], ['DR', 'DR – drens'], ['AF', 'AF – felles avløp (ikke i TT-fila)']],
+      ['OV', 'OV – overvann'], ['DR', 'DR – drens'], ['AF', 'AF – felles avløp (ikke i TT-fila)'],
+      ['IKKE', '– ikke med (kabel, fiber, trekkerør) –']],
     material: [['PVC', 'PVC'], ['PE', 'PE'], ['PP', 'PP (ikke i TT-fila)']],
     punkt: [['KUM', 'KUM – kum (bunnløp)'], ['LOK', 'LOK – kumlokk'], ['SAN', 'SAN – sandfangkum'],
       ['SLS', 'SLS – lokk/rist på sandfang'], ['SLG', 'SLG – slukkum'], ['SLU', 'SLU – slukrist'],
@@ -70,6 +71,11 @@ const GeminiGmi = (() => {
 
   /** Ledningene: koden og punktene slik de ble målt. */
   const ledninger = (app, res) => (innmalt(app, res) ? _gml().ledninger(app, res) : []);
+  /* «Ikke med»: kabel, fiber og trekkerør hører ikke til VA-leveransen. Et
+     uttrykkelig valg – en kode uten valg er en mangel, ikke stille utelatt. */
+  const ikkeMed = (app, kode) => (innstillinger(app).ledning[kode] || {}).fcode === 'IKKE';
+  /** Ledningene som kommer med i filene. */
+  const medLedninger = (app, res) => ledninger(app, res).filter(l => !ikkeMed(app, l.kode));
 
   /** De målte punktene med en type (kum, sluk, ventil …) – nøkkelen er koden i kodetabellen. */
   function punkter(app, res) {
@@ -105,14 +111,15 @@ const GeminiGmi = (() => {
     if (!iListe('malemetode', String(p.malemetodeHoyde))) mp.push('målemetode høyde');
     if (!iListe('stedfesting', p.stedfesting)) mp.push('stedfestingsforhold');
     if (!iListe('aarsak', p.aarsak)) mp.push('stedfestingsårsak');
+    // TT har nøyaktigheten på hvert objekt – den er med her også
     for (const [felt, navn] of [['noyaktighet', 'nøyaktighet'], ['noyaktighetHoyde', 'nøyaktighet høyde']]) {
-      if (!tom(p[felt]) && (!heltall(p[felt]) || +p[felt] < 0)) mp.push(navn + ' (hele cm)');
+      if (tom(p[felt]) || !heltall(p[felt]) || +p[felt] < 0) mp.push(navn + ' (hele cm)');
     }
     if (mp.length) ut.push('Prosjekt: mangler ' + mp.join(', '));
 
-    const L = ledninger(app, res), P = medPunkter(app, res);
+    const L = medLedninger(app, res), P = medPunkter(app, res);
     if (!L.length && !P.length) ut.push('Ingen ledninger eller punkt å levere');
-    for (const kode of [...new Set(L.map(l => l.kode))]) {
+    for (const kode of [...new Set(ledninger(app, res).filter(l => !ikkeMed(app, l.kode)).map(l => l.kode))]) {
       const s = g.ledning[kode] || {}, m = [];
       if (!iListe('ledning', s.fcode)) m.push('Gemini-kode');
       if (!iListe('material', s.material)) m.push('materiale');
@@ -133,12 +140,14 @@ const GeminiGmi = (() => {
   /** Målte punkt som ikke kommer med – svaret etter eksporten sier det. */
   function utenfor(app, res) {
     if (!innmalt(app, res)) return [];
-    const g = innstillinger(app);
+    const g = innstillinger(app), ut = [];
+    const uteL = [...new Set(ledninger(app, res).filter(l => ikkeMed(app, l.kode)).map(l => l.kode))];
+    if (uteL.length) ut.push(`Ikke med: ledningene ${uteL.map(k => `«${k}»`).join(', ')} (valgt «ikke med»)`);
     const ikke = punkter(app, res).filter(q => !(g.punkt[q.nokkel] && iListe('punkt', g.punkt[q.nokkel].fcode)));
-    if (!ikke.length) return [];
+    if (!ikke.length) return ut;
     const teller = new Map();
     for (const q of ikke) teller.set(q.kode, (teller.get(q.kode) || 0) + 1);
-    return [`Ikke med: ${ikke.length} punkt uten Gemini-kode (${[...teller].map(([k, n]) => `«${k}» ${n}`).join(', ')})`];
+    return ut.concat([`Ikke med: ${ikke.length} punkt uten Gemini-kode (${[...teller].map(([k, n]) => `«${k}» ${n}`).join(', ')})`]);
   }
 
   const nyGuid = () => (globalThis.crypto && globalThis.crypto.randomUUID ? globalThis.crypto.randomUUID()
@@ -160,7 +169,7 @@ const GeminiGmi = (() => {
     r.gemini = r.gemini || {};
     const guid = r.gemini.guid = r.gemini.guid || {};
     let nye = 0;
-    for (const n of ledninger(app, res).map(nokkelL).concat(medPunkter(app, res).map(nokkelP))) {
+    for (const n of medLedninger(app, res).map(nokkelL).concat(medPunkter(app, res).map(nokkelP))) {
       if (!guid[n]) { guid[n] = nyGuid(); nye++; }
     }
     return nye;
@@ -192,7 +201,7 @@ const GeminiGmi = (() => {
       'NøyaktighetHøyde': tallUt(p.noyaktighetHoyde), 'Stedfestingsårsak': p.aarsak, 'Synbarhet': '0', 'Eier': ren(p.eier)
     };
     const L = [], P = [];
-    for (const l of ledninger(app, res)) {
+    for (const l of medLedninger(app, res)) {
       const s = g.ledning[l.kode];
       const pts = [];
       for (const q of l.punkter) {
@@ -305,6 +314,13 @@ const GeminiGmi = (() => {
       `...MIN-NØ ${r.y0} ${r.x0}`, `...MAX-NØ ${r.y1} ${r.x1}`, '..OBJEKTKATALOG  FKBLedning 5.1 * * *',
       '..PRODUSENT ' + sosiVerdi(ren(p.innmaltAv) || 'ukjent'), '..SOSI_VERSJON 5.0'];
     const noh = q => `${mmRund(q.n) - r.y0 * 1000} ${mmRund(q.o) - r.x0 * 1000} ${mmRund(q.z)}`;
+    /* KNUTEPUNKT, SOM HOS TT: et punkt som står på samme sted (mm i planet)
+       som et punkt i et annet objekt – der ledninger møtes, eller går inn i en
+       kum – får «...KP 1», og koordinatene fortsetter under en ny ..NØH. */
+    const sted = q => mmRund(q.n) + ' ' + mmRund(q.o);
+    const hvem = new Map();
+    alle.forEach((o, i) => { for (const q of o.punkter) { const k = sted(q); if (!hvem.has(k)) hvem.set(k, new Set()); hvem.get(k).add(i); } });
+    const erKP = q => hvem.get(sted(q)).size > 1;
     let nr = 1;
     const objekt = (hva, felt, o) => {
       rader.push(`.${hva} ${nr++}:`, '..OBJTYPE Ukjent');
@@ -314,10 +330,13 @@ const GeminiGmi = (() => {
         if (!tom(v)) rader.push(`..${f} ${sosiVerdi(v)}`);
       }
       rader.push('..NØH');
-      for (const q of o.punkter) rader.push(noh(q));
+      o.punkter.forEach((q, j) => {
+        if (j > 0 && erKP(o.punkter[j - 1])) rader.push('..NØH');
+        rader.push(noh(q) + (erKP(q) ? ' ...KP 1' : ''));
+      });
     };
-    for (const o of L) objekt('KURVE', FELT_L, o);
-    for (const o of P) objekt('PUNKT', FELT_P, o);
+    L.forEach(o => objekt('KURVE', FELT_L, o));
+    P.forEach(o => objekt('PUNKT', FELT_P, o));
     rader.push('.SLUTT');
     return rader.join('\r\n') + '\r\n';
   }
@@ -333,7 +352,7 @@ const GeminiGmi = (() => {
     fcode: { vann: 'VL', spillvann: 'SP', overvann: 'OV', drensvann: 'DR', fellesavløp: 'AF' }
   };
   /* Systemet i kodetabellen → Gemini-koden. */
-  const FCODE_FRA_SYSTEM = { vann: 'VL', spill: 'SP', overvann: 'OV', drens: 'DR', felles: 'AF' };
+  const FCODE_FRA_SYSTEM = { vann: 'VL', spill: 'SP', overvann: 'OV', drens: 'DR', felles: 'AF', kabel: 'IKKE' };
 
   /* Det som huskes til neste prosjekt: firma, metode og stedfesting, og
      valgene per kode – ikke høydereferansen, den gjelder hver innmåling. */
@@ -355,7 +374,7 @@ const GeminiGmi = (() => {
     return ut;
   }
 
-  return { KODER, KUMKODER, tilHusk, FELT_L, FELT_P, FRA_GML, FCODE_FRA_SYSTEM, innstillinger, ledninger, punkter, medPunkter,
+  return { KODER, KUMKODER, tilHusk, medLedninger, FELT_L, FELT_P, FRA_GML, FCODE_FRA_SYSTEM, innstillinger, ledninger, punkter, medPunkter,
     mangler, utenfor, sikreGuid, objekter, gmi, sosi, tilBytes };
 })();
 

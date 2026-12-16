@@ -99,6 +99,31 @@ const k1 = les.objekter.find(o => o.type === 'PUNKT');
 paastand('SOSI-leseren får koordinatene tilbake med origo', !!k1 && Math.abs(k1.noh[0][0] * 0.001 - (Y0 + 2.3)) < 1e-6
   && Math.abs(k1.noh[0][1] * 0.001 - (X0 + 10)) < 1e-6 && k1.egenskaper.Kumform === 'R', JSON.stringify(k1 && k1.noh));
 
+console.log('\n3a. Knutepunkt (...KP 1) der to objekter deler sted, som TT');
+{
+  const k1 = res.bygg.objekter.find(p => p.id === 'K1'), foer = { o: k1.o, n: k1.n };
+  Object.assign(k1, { o: X0 + 10, n: Y0 });            // kummen midt på vannledningen
+  const s2 = GeminiGmi.sosi(app, res).split('\r\n');
+  const kp = s2.filter(t => / \.\.\.KP 1$/.test(t));
+  paastand('to rader med KP: midtpunktet på ledningen og kummen', kp.length === 2 && kp.every(t => t.startsWith('0 10000 ')), kp.join(' | '));
+  const i = s2.findIndex(t => t.startsWith('0 10000 100211'));
+  paastand('  og ledningen fortsetter under en ny ..NØH', s2[i + 1] === '..NØH' && s2[i + 2].startsWith('0 20000 '), s2.slice(i - 1, i + 3).join(' | '));
+  const l2 = SOSI.les(s2.join('\r\n'));
+  paastand('  SOSI-leseren får alle tre punktene på ledningen', l2.objekter.find(o => o.type === 'KURVE').noh.length === 3);
+  Object.assign(k1, foer);
+}
+
+console.log('\n3b. «Ikke med» for en ledning');
+{
+  const foer = JSON.stringify(r.gemini);
+  r.gemini.ledning['SP 160'] = { fcode: 'IKKE' };
+  paastand('ingenting mangler – SP 160 trenger ikke materiale', !GeminiGmi.mangler(app, res).length, GeminiGmi.mangler(app, res).join(' | '));
+  const g2 = GeminiGmi.gmi(app, res);
+  paastand('bare vannledningen er med', (g2.match(/^:L /gm) || []).length === 1 && !/;SP;/.test(g2));
+  paastand('svaret sier at SP 160 ikke er med', GeminiGmi.utenfor(app, res).some(t => /«SP 160»/.test(t)), GeminiGmi.utenfor(app, res).join(' | '));
+  r.gemini = JSON.parse(foer);
+}
+
 console.log('\n4. Mot ekte TT-filer (bare når stien er gitt)');
 if (process.env.TT_GMI) {
   const tt = Buffer.from(fs.readFileSync(process.env.TT_GMI)).toString('latin1').split('\r\n');

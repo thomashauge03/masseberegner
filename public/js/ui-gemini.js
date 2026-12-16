@@ -118,8 +118,8 @@ const GeminiUI = {
       ${felt('Eier (valgfritt)', pv('eier'))}
       ${felt('Målemetode', pvalg('malemetode', 'malemetode'))}
       ${felt('Målemetode høyde', pvalg('malemetodeHoyde', 'malemetode'))}
-      ${felt('Nøyaktighet (cm, valgfritt)', pv('noyaktighet', 'number', 'min="0" step="1"'))}
-      ${felt('Nøyaktighet høyde (cm, valgfritt)', pv('noyaktighetHoyde', 'number', 'min="0" step="1"'))}
+      ${felt('Nøyaktighet (cm)', pv('noyaktighet', 'number', 'min="0" step="1"'))}
+      ${felt('Nøyaktighet høyde (cm)', pv('noyaktighetHoyde', 'number', 'min="0" step="1"'))}
       ${felt('Stedfestingsforhold (ledninger)', pvalg('stedfesting', 'stedfesting'))}
       ${felt('Stedfestingsårsak', pvalg('aarsak', 'aarsak'))}
     </div></fieldset>`;

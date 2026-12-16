@@ -13543,6 +13543,7 @@ ${rader.join('\n')}
       sett(pf('stedfesting'), 'ÅPEN_GRØ');
       sett(pf('aarsak'), 'NYTT');
       sett(pf('noyaktighet'), '5');
+      sett(pf('noyaktighetHoyde'), '5');
       for (const [kode, mat, ref] of [['vann 110', 'PE', 'TOPP_UTVENDIG'], ['SP 160', 'PVC', 'BUNN_INNVENDIG']]) {
         sett(felt(rad('ledning', kode), 'material'), mat);
         sett(felt(rad('ledning', kode), 'hoyderef'), ref);
