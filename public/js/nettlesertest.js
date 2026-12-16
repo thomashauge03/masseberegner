@@ -13496,7 +13496,7 @@ ${rader.join('\n')}
       await this.ventPaBeregning(30000);
       App.visMalfane();
       this.sjekk('knappen vises for et innmålt røranlegg', App.erRor() && synlig('knappEksportGemini'));
-      this.sjekk('  og den heter «Til Gemini VA (.gmi / SOSI)»', /Til Gemini VA \(\.gmi \/ SOSI\)/.test(id('knappEksportGemini').textContent));
+      this.sjekk('  og den heter «Til Gemini VA (.gmi / SOSI – TT-format)»', /Til Gemini VA \(\.gmi \/ SOSI – TT-format\)/.test(id('knappEksportGemini').textContent));
 
       // åpne dialogen med knappen
       id('knappEksportGemini').click();
@@ -13527,6 +13527,8 @@ ${rader.join('\n')}
         && !felt(rad('ledning', 'vann 110'), 'hoyderef').classList.contains('forslag') && !pf('innmaltAv').classList.contains('forslag'));
       felt(rad('ledning', 'SP 160'), 'fcode').dispatchEvent(new Event('change', { bubbles: true }));
       this.sjekk('  og merket går bort når feltet røres', !felt(rad('ledning', 'SP 160'), 'fcode').classList.contains('forslag'));
+
+      this.sjekk('  knappene sier TT-format', id('geminiLag').textContent === 'Lag .gmi (TT-format)' && id('geminiSosi').textContent === 'Lag SOSI (TT-format)', id('geminiLag').textContent + ' / ' + id('geminiSosi').textContent);
 
       // «Lag .gmi» uten det som mangler: ingen fil, lista vises, dialogen står
       id('geminiLag').click();

@@ -161,8 +161,8 @@ const GeminiUI = {
       <div class="knapperad" style="justify-content:flex-end">
         <button class="knapp" id="geminiAvbryt">Avbryt</button>
         <button class="knapp" id="geminiLagre">Lagre</button>
-        <button class="knapp" id="geminiSosi">Lag SOSI</button>
-        <button class="knapp primaer" id="geminiLag">Lag .gmi</button>
+        <button class="knapp" id="geminiSosi">Lag SOSI (TT-format)</button>
+        <button class="knapp primaer" id="geminiLag">Lag .gmi (TT-format)</button>
       </div>`;
   },
 
