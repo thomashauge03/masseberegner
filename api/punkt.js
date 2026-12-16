@@ -32,3 +32,6 @@ module.exports = async (req, res) => {
     svar(502, { feil: err.message });
   }
 };
+
+// Serverfeil og 5xx-svar meldes til adminbordet (siden Feil der).
+module.exports = require('../lib/meld-serverfeil.js').medFeilmelding(module.exports);

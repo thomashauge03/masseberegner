@@ -55,3 +55,6 @@ module.exports = async (req, res) => {
      stedsnavnene – eller uten adressene. */
   svar(200, { treff }, feilet === 0);
 };
+
+// Serverfeil og 5xx-svar meldes til adminbordet (siden Feil der).
+module.exports = require('../lib/meld-serverfeil.js').medFeilmelding(module.exports);

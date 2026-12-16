@@ -205,3 +205,6 @@ module.exports.lesKropp = lesKropp;
 module.exports.byggStart = byggStart;
 module.exports.UUID = UUID;
 module.exports.HELTALL = HELTALL;
+
+// Serverfeil og 5xx-svar meldes til adminbordet (siden Feil der).
+module.exports = require('../lib/meld-serverfeil.js').medFeilmelding(module.exports);

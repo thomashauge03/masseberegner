@@ -45,3 +45,6 @@ function lagHandler(env) {
 
 module.exports = lagHandler(process.env);
 module.exports.lagHandler = lagHandler;
+
+// Serverfeil og 5xx-svar meldes til adminbordet (siden Feil der).
+module.exports = require('../lib/meld-serverfeil.js').medFeilmelding(module.exports);
