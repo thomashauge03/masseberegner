@@ -717,7 +717,7 @@ ${this.landxmlAlignment(app, res, navn)}
 
   sosi(app, res) {
     const d = this.sosiDelerVeg(app, res, 1);
-    const rader = this.sosiHode(app, d.omr, d.niva).concat(d.rader);
+    const rader = this.sosiHode(app, d.omr, d.niva).concat(this.sosiFraOrigo(d.rader, d.omr));
     rader.push('.SLUTT');
     return rader.join('\r\n') + '\r\n';
   },
@@ -750,7 +750,11 @@ ${this.landxmlAlignment(app, res, navn)}
          egen forvalgte referanse - og er den NN54, forskyves hele profilen med
          et par desimeter uten at noen ser det. */
       '...VERT-DATUM NN2000',
-      '...ORIGO-NØ 0 0',
+      /* ORIGO I DET NEDRE HJØRNET, som TT/Gemini-filene. Med origo i 0 0 og
+         millimeter ble nord over seks milliarder – for stort for et 32-bits
+         heltall, og kommunen fikk ikke opp noe. Koordinatradene regnes om
+         med `sosiFraOrigo`. */
+      `...ORIGO-NØ ${Math.floor(omr.minN)} ${Math.floor(omr.minO)}`,
       '...ENHET ' + enhet,
       '..OMRÅDE',
       `...MIN-NØ ${Math.floor(omr.minN)} ${Math.floor(omr.minO)}`,
@@ -762,6 +766,25 @@ ${this.landxmlAlignment(app, res, navn)}
       '..OBJEKTKATALOG ' + this.sosiTekst(OBJEKTKATALOG),
       '..DATO ' + dato
     ];
+  },
+
+  /**
+   * Koordinatradene (etter ..NØH / ..NØ) regnet fra origo i `sosiHode` –
+   * radene skrives i hele enheter fra 0, og her trekkes hjørnet fra.
+   * Heltall hele veien, så ingenting rundes på nytt.
+   */
+  sosiFraOrigo(rader, omr, enhet = 0.01) {
+    const f = Math.round(1 / enhet), dn = Math.floor(omr.minN) * f, dO = Math.floor(omr.minO) * f;
+    let iNoh = false;
+    return rader.map(r => {
+      if (r === '..NØH' || r === '..NØ') { iNoh = true; return r; }
+      if (r.startsWith('.') || r.startsWith('!')) { iNoh = false; return r; }
+      if (!iNoh) return r;
+      const t = r.split(' ');
+      if (t.length < 2 || !t.every(x => /^-?\d+$/.test(x))) return r;
+      t[0] = String(+t[0] - dn); t[1] = String(+t[1] - dO);
+      return t.join(' ');
+    });
   },
 
   /** SOSI-tekstverdi: i anførselstegn, med doble anførselstegn inni. */
@@ -1063,7 +1086,7 @@ ${this.landxmlAlignment(app, res, navn)}
 
   sosiTomt(app, res) {
     const d = this.sosiDelerTomt(app, res, 1);
-    const rader = this.sosiHode(app, d.omr, d.niva).concat(d.rader);
+    const rader = this.sosiHode(app, d.omr, d.niva).concat(this.sosiFraOrigo(d.rader, d.omr));
     rader.push('.SLUTT');
     return rader.join('\r\n') + '\r\n';
   },

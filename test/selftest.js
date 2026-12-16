@@ -2160,7 +2160,12 @@ console.log('\n4f. Eksportformatene');
   {
     const min = /MIN-NØ (-?\d+) (-?\d+)/.exec(sos);
     const maks = /MAX-NØ (-?\d+) (-?\d+)/.exec(sos);
-    const koord = sos.split('\r\n').filter(l => /^-?\d+ -?\d+ -?\d+$/.test(l)).map(l => l.split(' ').map(Number));
+    // radene står regnet fra ...ORIGO-NØ (i meter) – lagt til her, i centimeter
+    const org = /ORIGO-NØ (-?\d+) (-?\d+)/.exec(sos);
+    const koord = sos.split('\r\n').filter(l => /^-?\d+ -?\d+ -?\d+$/.test(l)).map(l => l.split(' ').map(Number))
+      .map(k => [k[0] + +org[1] * 100, k[1] + +org[2] * 100, k[2]]);
+    paastand('SOSI: origo i det nedre hjørnet, så tallene er små', +org[1] === +min[1] && +org[2] === +min[2]
+      && sos.split('\r\n').filter(l => /^-?\d+ -?\d+ -?\d+$/.test(l)).every(l => l.split(' ').every(x => Math.abs(+x) < 2 ** 31)));
     /* ..OMRÅDE står i hele meter, koordinatlinjene i centimeter - det er
        ...ENHET 0.01 som gjelder koordinatene, ikke omradet. Her ble de to
        sammenlignet ratt mot hverandre, og testen gikk gjennom NETTOPP fordi

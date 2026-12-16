@@ -1199,7 +1199,7 @@ addEventListener("unhandledrejection",function(e){var r=e.reason;s(r&&r.message|
         <button id="knappEksportMakin" class="knapp bred" title="De samme punktene som KOF-fila, og stikkpunktene fra kartet, som LandXML til Makin-maskinen. Last fila opp i prosjektets Filer i Makin, så synkes den ned til maskinen.">Stikningsdata til Makin-maskinen</button>
         <button id="knappEksportLandxml" class="knapp bred">Linjeføring og profil (LandXML)</button>
         <button id="knappEksportSosi" class="knapp bred">Kartdata (SOSI)</button>
-        <button id="knappEksportGemini" class="knapp bred skjult" title="Ledninger og kummer som GML etter Norsk Vann «Ledningsdata AsBuilt» 2.2 – formatet Gemini VA leser">Til Gemini VA (GML)</button>
+        <button id="knappEksportGemini" class="knapp bred skjult" title="Ledninger og punkt i TT-formatet – .gmi (Gemini sitt eget format) og SOSI med de samme feltene, slik TT leverer til kommunen">Til Gemini VA (.gmi / SOSI)</button>
         <button id="knappEksportDxf" class="knapp bred">Tegning (DXF)</button>
         <button id="knappEksportStikning" class="knapp bred">Stikningsdata (CSV)</button>
         <button id="knappEksportMasser" class="knapp bred">Masseoppsett per profil (CSV)</button>
@@ -1522,6 +1522,7 @@ addEventListener("unhandledrejection",function(e){var r=e.reason;s(r&&r.message|
 <script src="js/rorplan.js"></script>
 <script src="js/roreksport.js"></script>
 <script src="js/geminigml.js"></script>
+<script src="js/geminigmi.js"></script>
 <script src="js/roravvik.js"></script>
 <!-- Traseer fra KOF og DXF – ren logikk, prøvene i test/traseimportprove.js. -->
 <script src="js/traseimport.js"></script>

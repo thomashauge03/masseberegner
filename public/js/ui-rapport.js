@@ -1444,7 +1444,8 @@ Lengdene er langs bakken i kartet.</p>
        Foran GeoJSON knekker den JSON.parse, og foran DXF og SOSI star den i
        veien for lesere som forventer et bestemt første tegn. */
     const csv = /\.csv$/i.test(navn);
-    const blob = new Blob([(csv ? '﻿' : '') + innhold], { type });
+    // byte (Uint8Array) går rett i fila – .gmi skrives som Windows-1252
+    const blob = new Blob(typeof innhold === 'string' || innhold == null ? [(csv ? '﻿' : '') + (innhold == null ? '' : innhold)] : [innhold], { type });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = navn;
@@ -2373,7 +2374,7 @@ ${tatt.map(x => x.bit.html).join('\n')}`;
         innhold = Eksport.landxmlDokument(hode, RorEksport.xmlKommentarer(notater) + kropp.join('\n'));
       } else if (format === 'sosi') {
         const rader = Eksport.sosiHode(hode, sosiOmr, sosiNiva, sosiEnhet).concat(RorEksport.sosiKommentarer(notater));
-        for (const t of tatt) for (const r of t.bit.rader) rader.push(r);
+        for (const t of tatt) for (const r of Eksport.sosiFraOrigo(t.bit.rader, sosiOmr, sosiEnhet)) rader.push(r);
         rader.push('.SLUTT');
         innhold = rader.join('\r\n') + '\r\n';
       } else if (format === 'dxf') {

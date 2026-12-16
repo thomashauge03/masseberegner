@@ -645,7 +645,7 @@ const RorEksport = (() => {
 
   function sosi(app, res) {
     const E = _eks(), d = sosiDeler(app, res, 1);
-    const rader = E.sosiHode({ sone: d.sone }, d.omr, d.niva, d.enhet).concat(sosiKommentarer(sosiMerknader(app, res)), d.rader);
+    const rader = E.sosiHode({ sone: d.sone }, d.omr, d.niva, d.enhet).concat(sosiKommentarer(sosiMerknader(app, res)), E.sosiFraOrigo(d.rader, d.omr, d.enhet));
     rader.push('.SLUTT');
     return rader.join('\r\n') + '\r\n';
   }

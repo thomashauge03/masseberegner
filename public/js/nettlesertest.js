@@ -12883,8 +12883,12 @@ const Nettlesertest = {
         const meter = s => { const neg = s[0] === '-', t = (neg ? s.slice(1) : s).padStart(4, '0'); return (neg ? '-' : '') + t.slice(0, -3) + '.' + t.slice(-3); };
         const iFila = rad => xml.includes('>' + rad.split(' ').map(meter).join(' ') + '</CgPoint>');
         const noh = sos => {
-          const r = sos.split('\r\n'), ut = [];
-          r.forEach((x, i) => { if (x === '..NØH') for (let j = i + 1; j < r.length && /^-?\d+ -?\d+ -?\d+$/.test(r[j]); j++) ut.push(r[j]); });
+          // radene står fra ...ORIGO-NØ (meter) – lagt til, så det er hele millimeter
+          const r = sos.split('\r\n'), ut = [], org = (/ORIGO-NØ (-?\d+) (-?\d+)/.exec(sos) || [0, 0, 0]).map(Number);
+          r.forEach((x, i) => { if (x === '..NØH') for (let j = i + 1; j < r.length && /^-?\d+ -?\d+ -?\d+$/.test(r[j]); j++) {
+            const t = r[j].split(' ').map(Number);
+            ut.push(`${t[0] + org[1] * 1000} ${t[1] + org[2] * 1000} ${t[2]}`);
+          } });
           return ut;
         };
         const sos = RorEksport.sosi(App, App.resultat), rader = noh(sos);
@@ -13416,7 +13420,10 @@ ${rader.join('\n')}
       this.sjekk('SOSI: kummen og pumpestasjonen som .PUNKT', /\.\.OBJTYPE Kum\r\n\.\.NAVN "kum 1000"/.test(sos)
         && /\.\.OBJTYPE Pumpestasjon\r\n\.\.NAVN "pumpestasjon"/.test(sos) && !/"PKT"/.test(sos));
       const mm = v => String(Math.round(v * 1000));
-      this.sjekk('  med tallene slik de ble målt, i mm', sos.includes(`${mm(o.y + 0.3)} ${mm(o.x + 10)} 21250`));
+      {
+        const org = (/ORIGO-NØ (-?\d+) (-?\d+)/.exec(sos) || [0, 0, 0]).map(Number);
+        this.sjekk('  med tallene slik de ble målt, i mm fra origo', sos.includes(`${+mm(o.y + 0.3) - org[1] * 1000} ${+mm(o.x + 10) - org[2] * 1000} 21250`));
+      }
       this.sjekk('  ledningen sier at den er vann ⌀110', /\.\.NAVN "vann 110"\r\n\.\.LEDNINGSTYPE "Vann"\r\n\.\.DIAMETER 110/.test(sos));
       // med knappen: fila lastes ned, og svaret sier at PKT ikke er med
       const gammelNed = Rapport.lastNed;
@@ -13446,10 +13453,10 @@ ${rader.join('\n')}
   },
 
   /**
-   * «Til Gemini VA (GML)»: knappen finnes for et innmålt røranlegg og ikke for
-   * en veg. Dialogen viser prosjektet og én rad per ledningskode og kumkode.
-   * Uten innstillinger lages ingen fil – lista sier hva som mangler. Utfylt
-   * og lagret gir fila, innstillingene ligger i prosjektet, og angre virker.
+   * «Til Gemini VA (.gmi / SOSI)»: knappen finnes for et innmålt røranlegg og
+   * ikke for en veg. Dialogen viser prosjektet og én rad per ledningskode og
+   * punktkode. Uten innstillinger lages ingen fil – lista sier hva som mangler.
+   * Utfylt og lagret gir filene i TT-formatet, og angre virker.
    */
   async geminiDialog() {
     const foer = JSON.stringify(App.P);
@@ -13457,7 +13464,7 @@ ${rader.join('\n')}
     const synlig = x => !!id(x) && !id(x).classList.contains('skjult');
     const gammelNed = Rapport.lastNed;
     const filer = [];
-    Rapport.lastNed = (navn, innhold) => { filer.push({ navn, innhold: String(innhold) }); };
+    Rapport.lastNed = (navn, innhold) => { filer.push({ navn, innhold: String(innhold), bytes: innhold instanceof Uint8Array ? innhold : null }); };
     // det dialogen husker fra brukerens egne prosjekter, legges til side og tilbake
     const SIST = GeminiUI.SIST, sistFoer = localStorage.getItem(SIST);
     localStorage.removeItem(SIST);
@@ -13489,7 +13496,7 @@ ${rader.join('\n')}
       await this.ventPaBeregning(30000);
       App.visMalfane();
       this.sjekk('knappen vises for et innmålt røranlegg', App.erRor() && synlig('knappEksportGemini'));
-      this.sjekk('  og den heter «Til Gemini VA (GML)»', /Til Gemini VA \(GML\)/.test(id('knappEksportGemini').textContent));
+      this.sjekk('  og den heter «Til Gemini VA (.gmi / SOSI)»', /Til Gemini VA \(\.gmi \/ SOSI\)/.test(id('knappEksportGemini').textContent));
 
       // åpne dialogen med knappen
       id('knappEksportGemini').click();
@@ -13497,136 +13504,112 @@ ${rader.join('\n')}
       const innhold = id('dialoginnhold');
       this.sjekk('dialogen åpnes', !id('dialog').classList.contains('skjult') && id('dialogtittel').textContent === 'Til Gemini VA');
       const rad = (del, kode) => innhold.querySelector(`table[data-del="${del}"] tr[data-kode="${kode}"]`);
-      this.sjekk('  med prosjektdelen', !!innhold.querySelector('[data-del="prosjekt"][data-felt="prosjektnavn"]'));
+      const felt = (tr, f) => tr.querySelector(`[data-felt="${f}"]`);
+      const pf = f => innhold.querySelector(`[data-del="prosjekt"][data-felt="${f}"]`);
+      this.sjekk('  med prosjektdelen', !!pf('innmaltAv') && !!pf('aarsak'));
       this.sjekk('  og én rad per ledningskode', innhold.querySelectorAll('table[data-del="ledning"] tr[data-kode]').length === 2
         && !!rad('ledning', 'vann 110') && !!rad('ledning', 'SP 160'));
-      this.sjekk('  og én rad for kumkoden', innhold.querySelectorAll('table[data-del="kum"] tr[data-kode]').length === 1
-        && !!rad('kum', 'kum 1000'));
-      const felt = (tr, f) => tr.querySelector(`[data-felt="${f}"]`);
-      this.sjekk('forslaget: bruk og ytre diameter fra koden', felt(rad('ledning', 'vann 110'), 'bruk').value === 'vann'
-        && felt(rad('ledning', 'vann 110'), 'ytreMm').value === '110' && felt(rad('ledning', 'SP 160'), 'bruk').value === 'spillvann',
-        [felt(rad('ledning', 'vann 110'), 'bruk').value, felt(rad('ledning', 'vann 110'), 'ytreMm').value].join(','));
-      this.sjekk('  men høydereferansen er ikke foreslått', felt(rad('ledning', 'vann 110'), 'hoydereferanse').value === ''
-        && felt(rad('kum', 'kum 1000'), 'hoydereferanse').value === '');
-      /* Bare det programmet kan lese av dataene foreslås (spesifikasjonen:
-         ingen verdier gjettes). Form, funksjon, kummateriale og status er
-         gjetning og står tomme. */
-      this.sjekk('  og det som ikke kan leses av dataene, står tomt',
-        felt(rad('ledning', 'vann 110'), 'ledningsform').value === '' && felt(rad('ledning', 'vann 110'), 'funksjon').value === ''
-        && felt(rad('kum', 'kum 1000'), 'kumform').value === '' && felt(rad('kum', 'kum 1000'), 'konstruksjonsmateriale').value === ''
-        && innhold.querySelector('[data-del="prosjekt"][data-felt="status"]').value === ''
-        && innhold.querySelector('[data-del="prosjekt"][data-felt="eiertype"]').value === '');
-      // fila er fra Xsite Manage, datert 2026-09-01 – det står i importen
-      const pfelt = f => innhold.querySelector(`[data-del="prosjekt"][data-felt="${f}"]`);
+      this.sjekk('  og én rad for punktkoden', innhold.querySelectorAll('table[data-del="punkt"] tr[data-kode]').length === 1
+        && !!rad('punkt', 'kum 1000'));
+      this.sjekk('forslaget: Gemini-kode og dimensjon fra koden, KUM for kummen',
+        felt(rad('ledning', 'vann 110'), 'fcode').value === 'VL' && felt(rad('ledning', 'SP 160'), 'fcode').value === 'SP'
+        && felt(rad('ledning', 'vann 110'), 'ytreMm').value === '110' && felt(rad('punkt', 'kum 1000'), 'fcode').value === 'KUM'
+        && felt(rad('punkt', 'kum 1000'), 'stedfesting').value === 'ÅPEN_KUM',
+        [felt(rad('ledning', 'vann 110'), 'fcode').value, felt(rad('ledning', 'vann 110'), 'ytreMm').value].join(','));
+      this.sjekk('  men høydereferansen er ikke foreslått', felt(rad('ledning', 'vann 110'), 'hoyderef').value === ''
+        && felt(rad('punkt', 'kum 1000'), 'hoyderef').value === '');
       this.sjekk('dato, år og målemetode er lest av importen, og merket',
-        pfelt('datafangstdato').value === '2026-09-01' && pfelt('anleggsaar').value === '2026'
-        && pfelt('malemetode').value === '96' && pfelt('malemetodeHoyde').value === '96'
-        && ['datafangstdato', 'anleggsaar', 'malemetode'].every(f => pfelt(f).classList.contains('forslag')),
-        ['datafangstdato', 'anleggsaar', 'malemetode'].map(f => pfelt(f).value).join(','));
-      this.sjekk('  forslagene er merket, det tomme ikke', felt(rad('ledning', 'vann 110'), 'bruk').classList.contains('forslag')
-        && felt(rad('ledning', 'vann 110'), 'ytreMm').classList.contains('forslag')
-        && !felt(rad('ledning', 'vann 110'), 'hoydereferanse').classList.contains('forslag'));
-      felt(rad('ledning', 'SP 160'), 'bruk').dispatchEvent(new Event('change', { bubbles: true }));
-      this.sjekk('  og merket går bort når feltet røres', !felt(rad('ledning', 'SP 160'), 'bruk').classList.contains('forslag'));
+        pf('datafangstdato').value === '2026-09-01' && pf('anleggsaar').value === '2026'
+        && pf('malemetode').value === '96' && pf('malemetodeHoyde').value === '96'
+        && ['datafangstdato', 'anleggsaar', 'malemetode'].every(f => pf(f).classList.contains('forslag')),
+        ['datafangstdato', 'anleggsaar', 'malemetode'].map(f => pf(f).value).join(','));
+      this.sjekk('  forslagene er merket, det tomme ikke', felt(rad('ledning', 'vann 110'), 'fcode').classList.contains('forslag')
+        && !felt(rad('ledning', 'vann 110'), 'hoyderef').classList.contains('forslag') && !pf('innmaltAv').classList.contains('forslag'));
+      felt(rad('ledning', 'SP 160'), 'fcode').dispatchEvent(new Event('change', { bubbles: true }));
+      this.sjekk('  og merket går bort når feltet røres', !felt(rad('ledning', 'SP 160'), 'fcode').classList.contains('forslag'));
 
-      // «Lag fila» uten det som mangler: ingen fil, lista vises, dialogen står
+      // «Lag .gmi» uten det som mangler: ingen fil, lista vises, dialogen står
       id('geminiLag').click();
       await this.vent(50);
       const lista = id('geminiMangler').textContent;
-      this.sjekk('«Lag fila» uten innstillinger gir ingen fil', filer.length === 0, String(filer.length));
+      this.sjekk('«Lag .gmi» uten innstillinger gir ingen fil', filer.length === 0, String(filer.length));
       this.sjekk('  men lista over hva som mangler', /Fila er ikke laget/.test(lista) && /høydereferanse/i.test(lista)
-        && /vann 110/.test(lista), lista.slice(0, 200));
+        && /innmålt av/.test(lista) && /vann 110/.test(lista), lista.slice(0, 200));
       this.sjekk('  og dialogen står oppe', !id('dialog').classList.contains('skjult'));
 
       // fyll ut det som mangler, og lagre
       const sett = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
-      const pf = f => innhold.querySelector(`[data-del="prosjekt"][data-felt="${f}"]`);
-      sett(pf('anleggsaar'), '2026');
-      sett(pf('status'), 'iBruk');
-      sett(pf('datafangstdato'), '2026-09-01');
-      sett(pf('eiertype'), 'kommunal');
-      sett(pf('malemetode'), '96');
-      sett(pf('malemetodeHoyde'), '96');
-      sett(pf('stedfestingsforhold'), 'åpenGrøft');
-      for (const [kode, inner, trykk] of [['vann 110', '90', 'PN16'], ['SP 160', '146', '']]) {
-        const tr = rad('ledning', kode);
-        sett(felt(tr, 'materiale'), 'PE');
-        sett(felt(tr, 'indreMm'), inner);
-        sett(felt(tr, 'hoydereferanse'), 'bunnInnvendig');
-        sett(felt(tr, 'ledningsform'), 'rør');
-        sett(felt(tr, 'funksjon'), 'transport');
-        if (trykk) sett(felt(tr, 'trykklasse'), trykk);
-        else sett(felt(tr, 'trykkforhold'), 'selvfall');
+      sett(pf('innmaltAv'), 'Prøvefirma');
+      sett(pf('stedfesting'), 'ÅPEN_GRØ');
+      sett(pf('aarsak'), 'NYTT');
+      sett(pf('noyaktighet'), '5');
+      for (const [kode, mat, ref] of [['vann 110', 'PE', 'TOPP_UTVENDIG'], ['SP 160', 'PVC', 'BUNN_INNVENDIG']]) {
+        sett(felt(rad('ledning', kode), 'material'), mat);
+        sett(felt(rad('ledning', kode), 'hoyderef'), ref);
       }
-      const kr = rad('kum', 'kum 1000');
-      sett(felt(kr, 'stige'), 'ja');
-      sett(felt(kr, 'kumform'), 'rund');
-      sett(felt(kr, 'konstruksjon'), 'prefabrikert');
-      sett(felt(kr, 'konstruksjonsmateriale'), 'betong');
-      sett(felt(kr, 'hoydereferanse'), 'bunnInnvendig');
-      kr.querySelector('[data-kumbruk="spillvann"]').checked = true;
-      // verdiene må finnes i kodelistene – ellers er det prøven som er feil
-      const ugyldig = [...innhold.querySelectorAll('select')].filter(s => s.value === '' && s.selectedIndex !== 0);
-      this.sjekk('verdiene som ble satt, finnes i listene',
-        [pf('eiertype'), pf('malemetode'), pf('stedfestingsforhold'), felt(rad('ledning', 'vann 110'), 'hoydereferanse'),
-          felt(rad('ledning', 'vann 110'), 'trykklasse'), felt(rad('ledning', 'SP 160'), 'trykkforhold'), felt(kr, 'stige')]
-          .every(s => s.value !== '') && ugyldig.length === 0);
+      const kr = rad('punkt', 'kum 1000');
+      sett(felt(kr, 'kumform'), 'R');
+      sett(felt(kr, 'hoyderef'), 'BUNN_INNVENDIG');
       const poster = App.historikk.bakover.length;
       id('geminiLagre').click();
       await this.vent(50);
       const g = App.P.ror.gemini;
       this.sjekk('«Lagre» lukker dialogen', id('dialog').classList.contains('skjult'));
-      this.sjekk('  og innstillingene ligger i prosjektet', !!g && g.prosjekt.eiertype === 'kommunal'
-        && g.ledning['vann 110'].indreMm === 90 && g.ledning['vann 110'].hoydereferanse === 'bunnInnvendig'
-        && g.kum['kum 1000'].kumbruk.spillvann === true, JSON.stringify(g && g.ledning && g.ledning['vann 110']));
-      this.sjekk('  med én angrepost', App.historikk.bakover.length === poster + 1,
-        `${poster} → ${App.historikk.bakover.length}`);
+      this.sjekk('  og innstillingene ligger i prosjektet', !!g && g.prosjekt.innmaltAv === 'Prøvefirma'
+        && g.ledning['vann 110'].material === 'PE' && g.ledning['vann 110'].hoyderef === 'TOPP_UTVENDIG'
+        && g.punkt['kum 1000'].fcode === 'KUM' && g.punkt['kum 1000'].breddeMm === 1000, JSON.stringify(g && g.punkt));
+      this.sjekk('  med én angrepost', App.historikk.bakover.length === poster + 1, `${poster} → ${App.historikk.bakover.length}`);
       this.sjekk('  og ingen fil ennå', filer.length === 0);
       const husket = JSON.parse(localStorage.getItem(SIST) || 'null');
-      this.sjekk('valgene huskes til neste prosjekt, uten høydereferansen', !!husket && husket.prosjekt.eiertype === 'kommunal'
-        && husket.ledning['vann 110'].indreMm === 90 && !('hoydereferanse' in husket.ledning['vann 110'])
-        && !('prosjektnavn' in husket.prosjekt), JSON.stringify(husket).slice(0, 160));
+      this.sjekk('valgene huskes til neste prosjekt, uten høydereferansen', !!husket && husket.prosjekt.innmaltAv === 'Prøvefirma'
+        && husket.ledning['vann 110'].material === 'PE' && !('hoyderef' in husket.ledning['vann 110']),
+        JSON.stringify(husket).slice(0, 160));
 
-      // åpne igjen: det lagrede står der, og «Lag fila» lager fila
+      // åpne igjen: det lagrede står der, og knappene lager filene
       id('knappEksportGemini').click();
       await this.vent(50);
-      this.sjekk('dialogen viser det lagrede neste gang',
-        felt(rad('ledning', 'vann 110'), 'indreMm').value === '90' && felt(rad('kum', 'kum 1000'), 'stige').value === 'ja');
+      this.sjekk('dialogen viser det lagrede neste gang', felt(rad('ledning', 'vann 110'), 'material').value === 'PE'
+        && felt(rad('punkt', 'kum 1000'), 'kumform').value === 'R');
       id('geminiLag').click();
       await this.vent(50);
       const fil = filer[0];
-      this.sjekk('«Lag fila» gir én .gml', filer.length === 1 && /_gemini_va\.gml$/.test(fil.navn), filer.map(f => f.navn).join(','));
+      this.sjekk('«Lag .gmi» gir én .gmi', filer.length === 1 && /_gemini_va\.gmi$/.test(fil.navn), filer.map(f => f.navn).join(','));
       this.sjekk('  og dialogen lukkes', id('dialog').classList.contains('skjult'));
-      this.sjekk('  fila har to ledninger og to kummer', !!fil && (fil.innhold.match(/<app:VA_Vannledning /g) || []).length === 1
-        && (fil.innhold.match(/<app:VA_Avløpsledning /g) || []).length === 1
-        && (fil.innhold.match(/<app:VA_Kum /g) || []).length === 2, fil && fil.innhold.slice(0, 120));
-      this.sjekk('  i UTM 32 med NN2000', !!fil && /srsName="http:\/\/www\.opengis\.net\/def\/crs\/EPSG\/0\/5972"/.test(fil.innhold));
+      const gmi = fil ? GeminiGmi.gmi(App, App.resultat) : '';
+      this.sjekk('  fila er Windows-1252-byte, som TT-fila', !!fil && fil.bytes instanceof Uint8Array
+        && fil.bytes.length === gmi.length && fil.bytes[0] === 0x5B);
+      this.sjekk('  med to ledninger (VL og SP) og to kummer', (gmi.match(/^:L /gm) || []).length === 2 && (gmi.match(/^:P /gm) || []).length === 2
+        && /^_FIELDVALUES ;VL;;PE;110;/m.test(gmi) && /^_FIELDVALUES ;SP;;PVC;160;/m.test(gmi) && /;KUM;;R;1000;/.test(gmi), gmi.slice(0, 200));
+      this.sjekk('  i UTM 32 med NN2000', gmi.includes('COSYS_EPSG 25832') && gmi.includes('COSYSVER NN2000'));
       const svar = id('eksportsvar').textContent;
-      this.sjekk('  og svaret sier hva som ble levert', /2 ledninger og 2 kummer/.test(svar), svar.slice(0, 160));
+      this.sjekk('  og svaret sier hva som ble levert', /2 ledninger og 2 punkt \(TT-format\)/.test(svar), svar.slice(0, 160));
       const guid = JSON.stringify(App.P.ror.gemini.guid);
       this.sjekk('  ID-ene til objektene ligger i prosjektet', Object.keys(App.P.ror.gemini.guid).length === 4, guid);
 
-      // en gang til: samme ID-er
+      // SOSI-knappen: samme objekter, origo i hjørnet
       id('knappEksportGemini').click();
       await this.vent(50);
-      id('geminiLag').click();
+      id('geminiSosi').click();
       await this.vent(50);
-      const id1 = s => (s.match(/<gml:identifier[^>]*>[^<]*<\/gml:identifier>|<app:guid>[^<]*<\/app:guid>/g) || []).join();
-      this.sjekk('en ny fil har de samme ID-ene', filer.length === 2 && id1(filer[1].innhold) === id1(filer[0].innhold)
+      const sos = filer[1];
+      this.sjekk('«Lag SOSI» gir .sos i TT-formatet', !!sos && /_gemini_va\.sos$/.test(sos.navn) && sos.innhold.includes('..OBJEKTKATALOG  FKBLedning 5.1')
+        && /\.\.\.ORIGO-NØ \d{7} \d{6}/.test(sos.innhold) && (sos.innhold.match(/^\.KURVE /gm) || []).length === 2, sos && sos.navn);
+      const gm = s => (s.match(/^GUID .+$/gm) || []).join();
+      this.sjekk('  og de samme ID-ene i en ny .gmi', (() => GeminiGmi.gmi(App, App.resultat))() && gm(GeminiGmi.gmi(App, App.resultat)) === gm(gmi)
         && JSON.stringify(App.P.ror.gemini.guid) === guid);
 
       // angre: tilbake til før innstillingene ble lagret
-      this.sjekk('å lage fila er ingen egen angrepost', App.historikk.bakover.length === poster + 1,
+      this.sjekk('å lage filene er ingen egen angrepost', App.historikk.bakover.length === poster + 1,
         `${poster} → ${App.historikk.bakover.length}`);
       while (App.historikk.bakover.length > poster) await App.angre();
       await this.vent(200);
       this.sjekk('angre tar innstillingene bort', !App.P.ror.gemini || !App.P.ror.gemini.prosjekt
-        || App.P.ror.gemini.prosjekt.eiertype !== 'kommunal', JSON.stringify(App.P.ror.gemini || null).slice(0, 120));
+        || App.P.ror.gemini.prosjekt.innmaltAv !== 'Prøvefirma', JSON.stringify(App.P.ror.gemini || null).slice(0, 120));
       this.sjekk('  men ID-ene som er levert, blir', !!App.P.ror.gemini && JSON.stringify(App.P.ror.gemini.guid) === guid,
         JSON.stringify(App.P.ror.gemini || null).slice(0, 160));
       await App.gjorOm();
       await this.vent(200);
-      this.sjekk('gjør om tar innstillingene tilbake, med de samme ID-ene', App.P.ror.gemini.prosjekt.eiertype === 'kommunal'
+      this.sjekk('gjør om tar innstillingene tilbake, med de samme ID-ene', App.P.ror.gemini.prosjekt.innmaltAv === 'Prøvefirma'
         && JSON.stringify(App.P.ror.gemini.guid) === guid);
 
       // et nytt anlegg med de samme kodene: det som ble valgt sist, foreslås
@@ -13635,14 +13618,11 @@ ${rader.join('\n')}
       id('knappEksportGemini').click();
       await this.vent(50);
       {
-        const pf2 = f => innhold.querySelector(`[data-del="prosjekt"][data-felt="${f}"]`);
-        const v = rad('ledning', 'vann 110'), k = rad('kum', 'kum 1000');
-        this.sjekk('neste gang foreslås eier, status og rørkodens valg fra sist', pf2('eiertype').value === 'kommunal'
-          && pf2('status').value === 'iBruk' && pf2('eiertype').classList.contains('forslag')
-          && felt(v, 'indreMm').value === '90' && felt(v, 'trykklasse').value === 'PN16' && felt(v, 'indreMm').classList.contains('forslag')
-          && felt(k, 'kumform').value === 'rund' && k.querySelector('[data-kumbruk="spillvann"]').checked,
-          [pf2('eiertype').value, felt(v, 'indreMm').value, felt(k, 'kumform').value].join(','));
-        this.sjekk('  men høydereferansen må velges hver gang', felt(v, 'hoydereferanse').value === '' && felt(k, 'hoydereferanse').value === '');
+        const v = rad('ledning', 'vann 110'), k = rad('punkt', 'kum 1000');
+        this.sjekk('neste gang foreslås firma og kodenes valg fra sist', pf('innmaltAv').value === 'Prøvefirma'
+          && pf('innmaltAv').classList.contains('forslag') && felt(v, 'material').value === 'PE' && felt(k, 'kumform').value === 'R',
+          [pf('innmaltAv').value, felt(v, 'material').value, felt(k, 'kumform').value].join(','));
+        this.sjekk('  men høydereferansen må velges hver gang', felt(v, 'hoyderef').value === '' && felt(k, 'hoyderef').value === '');
       }
       id('geminiAvbryt').click();
       await this.vent(50);

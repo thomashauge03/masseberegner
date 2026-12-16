@@ -15,7 +15,25 @@ global.Ror = require(js('ror.js'));
 global.RorPlan = require(js('rorplan.js'));
 global.Eksport = require(js('eksport.js'));
 const Groft = require(js('groft.js'));
-const RorEksport = require(js('roreksport.js'));
+const RorEksportEkte = require(js('roreksport.js'));
+/* SOSI-FILA STÅR FRA ORIGO (...ORIGO-NØ i hjørnet, som TT/Gemini). Prøvene
+   under leser hele koordinater, så origo legges tilbake her – og at fila selv
+   har små tall, prøves for seg (seksjon «SOSI fra origo»). */
+function sosiHele(tekst) {
+  const o = /\.\.\.ORIGO-NØ (-?\d+) (-?\d+)/.exec(tekst), e = /\.\.\.ENHET ([\d.]+)/.exec(tekst);
+  if (!o || !e) return tekst;
+  const f = Math.round(1 / +e[1]), dn = +o[1] * f, dO = +o[2] * f;
+  let iNoh = false;
+  return tekst.split('\r\n').map(r => {
+    if (r === '..NØH' || r === '..NØ') { iNoh = true; return r; }
+    if (r.startsWith('.') || r.startsWith('!')) { iNoh = false; return r; }
+    if (!iNoh || !/^-?\d+ -?\d+( -?\d+)?$/.test(r)) return r;
+    const t = r.split(' ');
+    t[0] = String(+t[0] + dn); t[1] = String(+t[1] + dO);
+    return t.join(' ');
+  }).join('\r\n').replace(/(\.\.\.ORIGO-NØ) -?\d+ -?\d+/, '$1 0 0');
+}
+const RorEksport = Object.assign({}, RorEksportEkte, { sosi: (a, r) => sosiHele(RorEksportEkte.sosi(a, r)) });
 
 let feil = 0, ok = 0;
 const fmt = v => (typeof v === 'number' ? (Math.abs(v) >= 1000 ? v.toFixed(1) : v.toPrecision(6)) : String(v));
@@ -585,6 +603,21 @@ console.log('\nLegg inn punkt: en kum eller pumpestasjon som ikke er målt');
   const pr = P.anlegg[0].ror;
   paastand('prosjektfila: punktet og kodens type står', pr.punkter.some(p => p.lagtTil && p.kode === 'pumpestasjon')
     && pr.koder.pumpestasjon.punkttype === 'pumpestasjon');
+}
+
+/* ---------------- SOSI fra origo ---------------- */
+console.log('\nSOSI fra origo: tallene i fila passer i 32 bit');
+{
+  const X = 500000, Y = 6500000;
+  const pk = [0, 10, 20].map((x, i) => ({ id: 'o' + i, nr: i + 1, kode: 'vann 110', o: X + x, n: Y + 0.5, z: 10 + i }));
+  const rr = Object.assign(Ror.nyRor(), { punkter: pk, sone: 32 });
+  rr.koder = Ror.koderFra(pk, {});
+  const bb = Ror.byggLinjer(rr, { maksAvstand: 25 }, p => ({ x: p.o, y: p.n }));
+  const raa = RorEksportEkte.sosi({ P: { navn: 'o', ror: rr }, sone: 32 }, { type: 'ror', sone: 32, bygg: bb, linjer: bb.linjer, kummer: [] });
+  const tall = raa.split('\r\n').filter(r => /^-?\d+ -?\d+ -?\d+$/.test(r));
+  paastand('origo i det nedre hjørnet, i meter', raa.includes('...ORIGO-NØ 6500000 500000\r\n...ENHET 0.001'));
+  paastand('første punkt: 500 mm nord, 0 øst, høyden som den er', tall[0] === '500 0 10000', tall[0]);
+  paastand('ingen tall over 2^31 – med origo 0 0 ble nord 6 500 000 500', tall.every(r => r.split(' ').every(x => Math.abs(+x) < 2 ** 31)));
 }
 
 /* ---------------- sluttsum ---------------- */

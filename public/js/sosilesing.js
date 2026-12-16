@@ -16,7 +16,7 @@ const SOSI = {
    */
   les(tekst) {
     const rader = tekst.replace(/^\uFEFF/, '').split(/\r?\n/);
-    const hode = { koordsys: null, enhet: 1, tegnsett: null, kommentarer: [] };
+    const hode = { koordsys: null, enhet: 1, origo: [0, 0], tegnsett: null, kommentarer: [] };
     const objekter = [];
     let obj = null, iHode = false, iNoh = false, start = 0;
     const avslutt = (i) => { if (obj) { obj.tekst = rader.slice(start, i).join('\n'); objekter.push(obj); } obj = null; };
@@ -35,12 +35,17 @@ const SOSI = {
         }
         return;
       }
-      const e = r.match(/^(\.{2,})([A-ZÆØÅ_-]+)\s*(.*)$/);
+      /* Navnet med små bokstaver også – TT/Gemini skriver «..Material PVC». */
+      const e = r.match(/^(\.{2,})([A-ZÆØÅa-zæøå_][A-ZÆØÅa-zæøå0-9_-]*)\s*(.*)$/);
       if (e) {
         const navn = e[2], verdi = e[3].replace(/^"(.*)"$/, '$1');
         if (iHode) {
           if (navn === 'KOORDSYS') hode.koordsys = parseInt(verdi, 10);
           if (navn === 'ENHET') hode.enhet = parseFloat(verdi);
+          if (navn === 'ORIGO-NØ') {
+            const o = verdi.split(/\s+/).map(Number);
+            if (o.length >= 2 && o.every(Number.isFinite)) hode.origo = [o[0], o[1]];
+          }
           if (navn === 'TEGNSETT') hode.tegnsett = verdi;
           return;
         }
@@ -50,11 +55,19 @@ const SOSI = {
         return;
       }
       if (obj && iNoh) {
-        const t = r.split(/\s+/).map(Number);
+        // «...KP 1» bak tallene er et knutepunkt – ikke en del av koordinaten
+        const t = r.replace(/\.\.\.KP\b.*$/, '').trim().split(/\s+/).map(Number);
         if (t.length >= 2 && t.every(Number.isFinite)) obj.noh.push(t);
       }
     });
     avslutt(rader.length);
+    /* ORIGO-NØ: tallene står regnet fra origo (i meter). Her legges det til,
+       så koordinatene er hele – i enheter, som før. */
+    const [on, oo] = hode.origo;
+    if (on || oo) {
+      const dn = Math.round(on / hode.enhet), dO = Math.round(oo / hode.enhet);
+      for (const o of objekter) for (const t of o.noh) { t[0] += dn; t[1] += dO; }
+    }
     return { hode, objekter };
   },
 
@@ -87,8 +100,10 @@ const SOSI = {
     const linjer = [], kummer = [], koder = {};
     for (const obj of les.objekter) {
       if (obj.type !== 'KURVE' || obj.noh.length < 2) continue;
-      const e = obj.egenskaper, kode = e.NAVN || e.OBJTYPE || '(uten navn)';
-      const p = xy(obj), system = this.SYSTEM[e.LEDNINGSTYPE] || '', dim = +e.DIAMETER || 0;
+      /* TT/Gemini-SOSI har ikke navn, men materiale og dimensjon: «PVC 160». */
+      const e = obj.egenskaper, tt = [e.Material, e.Dimensjon].filter(Boolean).join(' ');
+      const kode = e.NAVN || tt || e.OBJTYPE || '(uten navn)';
+      const p = xy(obj), system = this.SYSTEM[e.LEDNINGSTYPE] || '', dim = +e.DIAMETER || +e.Dimensjon || 0;
       let lengde = 0;
       for (let i = 1; i < p.length; i++) lengde += Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
       linjer.push({ kode, kilde: 'innmalt', xy: p, lengde, dim, system });
@@ -100,7 +115,7 @@ const SOSI = {
     };
     for (const obj of les.objekter) {
       const t = obj.egenskaper.OBJTYPE;
-      if (obj.type !== 'PUNKT' || !obj.noh.length || (t !== 'Kum' && t !== 'Pumpestasjon')) continue;
+      if (obj.type !== 'PUNKT' || !obj.noh.length || (t !== 'Kum' && t !== 'Pumpestasjon' && !obj.egenskaper.Kumform)) continue;
       const q = xy(obj)[0];
       let best = null, bd = 2;
       for (const l of linjer) {
