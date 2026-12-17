@@ -64,10 +64,22 @@ const GeminiGmi = (() => {
   /** Det som er lagret – tomme deler når ingenting er det. */
   function innstillinger(app) {
     const g = (app.P.ror && app.P.ror.gemini) || {};
-    return { prosjekt: g.prosjekt || {}, ledning: g.ledning || {}, punkt: g.punkt || {}, guid: g.guid || {} };
+    return { prosjekt: g.prosjekt || {}, ledning: g.ledning || {}, punkt: g.punkt || {}, guid: g.guid || {},
+      ute: g.ute && typeof g.ute === 'object' ? g.ute : {} };
   }
 
   const innmalt = (app, res) => !!(app.P.ror && !app.P.ror.plan && res && !res.plan && !res.skisse && res.bygg);
+
+  /** Nøkkelen et objekt har – i GUID-lista og i lista over det som er valgt bort. */
+  const nokkelL = l => 'l:' + l.id;
+  const nokkelP = q => 'p:' + q.id;
+
+  /**
+   * VALGT BORT, ETT OG ETT OBJEKT. «Se over» før fila lages lar brukeren ta
+   * bort enkeltledninger og enkeltpunkt (`ror.gemini.ute`, nøkkel → true).
+   * Koden står som før – resten av objektene med den kommer med.
+   */
+  const uteSett = app => new Set(Object.keys(innstillinger(app).ute).filter(n => innstillinger(app).ute[n] === true));
 
   /** Ledningene: koden og punktene slik de ble målt. */
   const ledninger = (app, res) => (innmalt(app, res) ? _gml().ledninger(app, res) : []);
@@ -75,19 +87,63 @@ const GeminiGmi = (() => {
      uttrykkelig valg – en kode uten valg er en mangel, ikke stille utelatt. */
   const ikkeMed = (app, kode) => (innstillinger(app).ledning[kode] || {}).fcode === 'IKKE';
   /** Ledningene som kommer med i filene. */
-  const medLedninger = (app, res) => ledninger(app, res).filter(l => !ikkeMed(app, l.kode));
+  const medLedninger = (app, res, ute = uteSett(app)) =>
+    ledninger(app, res).filter(l => !ikkeMed(app, l.kode) && !ute.has(nokkelL(l)));
 
-  /** De målte punktene med en type (kum, sluk, ventil …) – nøkkelen er koden i kodetabellen. */
+  /**
+   * ALLE DE MÅLTE PUNKTENE – ikke bare dem programmet kjenner typen til.
+   * Før var bare punkt med en type i eksporten (`RorEksport.punktobjekter`)
+   * med, og kummer med koder som «SK 2 TOPP LOKK», «VK 6» og «sk2» falt
+   * ut uten at dialogen viste dem. Nå står hver punktkode i dialogen; det er
+   * Gemini-koden brukeren velger som avgjør om punktet er med.
+   * Nøkkelen er koden i kodetabellen; `type` er programmets type, eller ''.
+   */
   function punkter(app, res) {
     if (!innmalt(app, res)) return [];
-    const R = _ror(), r = app.P.ror;
-    return _rex().punktobjekter(app, res).map(q => Object.assign({}, q, { nokkel: R.kanonisk(r, q.kode) }));
+    const R = _ror(), r = app.P.ror, koder = r.koder || {};
+    const ut = [];
+    for (const p of res.bygg.objekter || []) {
+      if (![p.o, p.n, p.z].every(Number.isFinite)) continue;
+      const nokkel = R.kanonisk(r, p.kode);
+      ut.push({ nr: ut.length + 1, id: p.id, kode: p.kode, nokkel, type: R.punkttypeAv(koder[nokkel] || koder[p.kode], nokkel),
+        o: p.o, n: p.n, z: p.z, tid: p.tid, maaltKode: p.maaltKode, lagtTil: !!p.lagtTil });
+    }
+    return ut;
   }
 
-  /** Punktene med en Gemini-kode – de som kommer med i filene. */
-  function medPunkter(app, res) {
+  /** Punktene med en Gemini-kode og ikke valgt bort – de som kommer med i filene. */
+  function medPunkter(app, res, ute = uteSett(app)) {
     const g = innstillinger(app);
-    return punkter(app, res).filter(q => g.punkt[q.nokkel] && iListe('punkt', g.punkt[q.nokkel].fcode));
+    return punkter(app, res).filter(q => g.punkt[q.nokkel] && iListe('punkt', g.punkt[q.nokkel].fcode) && !ute.has(nokkelP(q)));
+  }
+
+  /** Enkeltpunkt med ledningskode: ett punkt er ingen ledning, og kan ikke leveres som en. */
+  function enslige(app, res) {
+    if (!innmalt(app, res)) return [];
+    const R = _ror(), r = app.P.ror;
+    return (res.bygg.enslige || []).filter(p => [p.o, p.n, p.z].every(Number.isFinite))
+      .map(p => ({ id: p.id, kode: p.kode, nokkel: R.kanonisk(r, p.kode), o: p.o, n: p.n, z: p.z }));
+  }
+
+  /* Ordene i en kode, som Ror.punkttype deler dem: «sk2» → SK 2. */
+  const ordI = t => String(t || '').toUpperCase().replace(/_/g, ' ').replace(/\./g, ' ')
+    .replace(/(\d)([A-ZÆØÅ])/g, '$1 $2').replace(/([A-ZÆØÅ])(\d)/g, '$1 $2').split(/\s+/).filter(Boolean);
+  /* Kumnavn i innmålingen: SK (spillvann), VK (vann), OK/OVK (overvann), DK
+     (drens), AFK (felles) – og lokket kummen er målt på. */
+  const KUMORD = new Set(['SK', 'VK', 'OK', 'OVK', 'SPK', 'AFK', 'DK', 'KUM', 'KUMLOKK', 'LOKK', 'TOPPLOKK']);
+  /**
+   * Er dette en kum, etter koden? Programmets type «kum», eller et kumnavn
+   * som «SK 2 TOPP LOKK», «VK 6», «sk2», «EKS. VK». Bare et forslag i dialogen.
+   */
+  const erKum = (kode, type) => type === 'kum' || ordI(kode).some(w => KUMORD.has(w) || /KUM$/.test(w));
+  /**
+   * Høydereferansen når koden selv sier den: «… TOPP LOKK», «topp rør» er
+   * målt på toppen, «… BUNN» på bunnen. Ellers '' – da må brukeren svare.
+   */
+  function hoyderefFraKode(...tekster) {
+    const ord = tekster.flatMap(ordI);
+    const topp = ord.some(w => /^TOPP/.test(w) || /LOKK$/.test(w)), bunn = ord.some(w => /^BUNN/.test(w));
+    return topp && !bunn ? 'TOPP_UTVENDIG' : bunn && !topp ? 'BUNN_INNVENDIG' : '';
   }
 
   const heltall = v => Number.isInteger(+v) && String(v).trim() !== '';
@@ -99,7 +155,7 @@ const GeminiGmi = (() => {
   };
 
   /** DET SOM MANGLER FØR FILENE KAN SKRIVES – en linje per sted. Tom liste: klar. */
-  function mangler(app, res) {
+  function mangler(app, res, ute = uteSett(app)) {
     if (!innmalt(app, res)) return ['Bare innmålte røranlegg kan leveres til Gemini VA'];
     const g = innstillinger(app), p = g.prosjekt, ut = [], mp = [];
     const sone = +_rex().sosiSone(app, res);
@@ -117,9 +173,10 @@ const GeminiGmi = (() => {
     }
     if (mp.length) ut.push('Prosjekt: mangler ' + mp.join(', '));
 
-    const L = medLedninger(app, res), P = medPunkter(app, res);
+    const L = medLedninger(app, res, ute), P = medPunkter(app, res, ute);
     if (!L.length && !P.length) ut.push('Ingen ledninger eller punkt å levere');
-    for (const kode of [...new Set(ledninger(app, res).filter(l => !ikkeMed(app, l.kode)).map(l => l.kode))]) {
+    // en kode der alle ledningene er valgt bort, trenger ingen svar
+    for (const kode of [...new Set(L.map(l => l.kode))]) {
       const s = g.ledning[kode] || {}, m = [];
       if (!iListe('ledning', s.fcode)) m.push('Gemini-kode');
       if (!iListe('material', s.material)) m.push('materiale');
@@ -140,14 +197,23 @@ const GeminiGmi = (() => {
   /** Målte punkt som ikke kommer med – svaret etter eksporten sier det. */
   function utenfor(app, res) {
     if (!innmalt(app, res)) return [];
-    const g = innstillinger(app), ut = [];
+    const g = innstillinger(app), ut = [], ute = uteSett(app);
+    const telle = liste => [...liste.reduce((m, q) => m.set(q.kode, (m.get(q.kode) || 0) + 1), new Map())]
+      .map(([k, n]) => `«${k}» ${n}`).join(', ');
     const uteL = [...new Set(ledninger(app, res).filter(l => ikkeMed(app, l.kode)).map(l => l.kode))];
     if (uteL.length) ut.push(`Ikke med: ledningene ${uteL.map(k => `«${k}»`).join(', ')} (valgt «ikke med»)`);
-    const ikke = punkter(app, res).filter(q => !(g.punkt[q.nokkel] && iListe('punkt', g.punkt[q.nokkel].fcode)));
-    if (!ikke.length) return ut;
-    const teller = new Map();
-    for (const q of ikke) teller.set(q.kode, (teller.get(q.kode) || 0) + 1);
-    return ut.concat([`Ikke med: ${ikke.length} punkt uten Gemini-kode (${[...teller].map(([k, n]) => `«${k}» ${n}`).join(', ')})`]);
+    const bortL = ledninger(app, res).filter(l => !ikkeMed(app, l.kode) && ute.has(nokkelL(l)));
+    const harKode = q => g.punkt[q.nokkel] && iListe('punkt', g.punkt[q.nokkel].fcode);
+    const bortP = punkter(app, res).filter(q => harKode(q) && ute.has(nokkelP(q)));
+    if (bortL.length || bortP.length) {
+      ut.push(`Valgt bort i «Se over»: ${[bortL.length ? `${bortL.length} ledning${bortL.length === 1 ? '' : 'er'}` : '',
+        bortP.length ? `${bortP.length} punkt` : ''].filter(Boolean).join(' og ')}`);
+    }
+    const ikke = punkter(app, res).filter(q => !harKode(q));
+    if (ikke.length) ut.push(`Ikke med: ${ikke.length} punkt uten Gemini-kode (${telle(ikke)})`);
+    const en = enslige(app, res);
+    if (en.length) ut.push(`Ikke med: ${en.length} enkeltpunkt med ledningskode – ett punkt er ingen ledning (${telle(en)})`);
+    return ut;
   }
 
   const nyGuid = () => (globalThis.crypto && globalThis.crypto.randomUUID ? globalThis.crypto.randomUUID()
@@ -155,8 +221,6 @@ const GeminiGmi = (() => {
       const v = Math.random() * 16 | 0;
       return (c === 'x' ? v : (v & 3 | 8)).toString(16);
     }));
-  const nokkelL = l => 'l:' + l.id;
-  const nokkelP = q => 'p:' + q.id;
 
   /**
    * GUID TIL HVERT OBJEKT, LAGRET I PROSJEKTET – samme liste som GML-en
@@ -375,6 +439,7 @@ const GeminiGmi = (() => {
   }
 
   return { KODER, KUMKODER, tilHusk, medLedninger, FELT_L, FELT_P, FRA_GML, FCODE_FRA_SYSTEM, innstillinger, ledninger, punkter, medPunkter,
+    enslige, erKum, hoyderefFraKode, nokkelL, nokkelP, uteSett,
     mangler, utenfor, sikreGuid, objekter, gmi, sosi, tilBytes };
 })();
 

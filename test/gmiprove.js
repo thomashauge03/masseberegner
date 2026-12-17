@@ -124,6 +124,51 @@ console.log('\n3b. «Ikke med» for en ledning');
   r.gemini = JSON.parse(foer);
 }
 
+console.log('\n3c. Alle kummene: også de programmet ikke kjenner typen til');
+{
+  // kumnavn slik de står i innmålinger: kummens nummer og lokket den er målt på
+  const navn = ['SK 2 TOPP LOKK', 'VK 6', 'sk2', 'EKS. VK', 'vk 7 senter', 'SK 10 TOPPLOKK'];
+  paastand('kjennes igjen som kum', navn.every(k => GeminiGmi.erKum(k, '')), navn.filter(k => !GeminiGmi.erKum(k, '')).join(', '));
+  paastand('men ikke muffe, stikkledning, Punkt', !['muffe vann 110', 'STIKKLEDNING 1', 'Punkt', 'AS_BUILT_PNT'].some(k => GeminiGmi.erKum(k, '')));
+  paastand('høydereferansen fra koden: topp lokk, topp rør, bunn – ellers ingenting',
+    GeminiGmi.hoyderefFraKode('SK 2 TOPP LOKK') === 'TOPP_UTVENDIG' && GeminiGmi.hoyderefFraKode('VK 6', 'VK 6 TOPPLOKK') === 'TOPP_UTVENDIG'
+    && GeminiGmi.hoyderefFraKode('160 kloakk topp rør') === 'TOPP_UTVENDIG' && GeminiGmi.hoyderefFraKode('SK 3 BUNN') === 'BUNN_INNVENDIG'
+    && GeminiGmi.hoyderefFraKode('kum 1000') === '' && GeminiGmi.hoyderefFraKode('vk 7 senter') === '');
+
+  const foerP = r.punkter, foerK = r.koder, foerG = JSON.stringify(r.gemini);
+  r.punkter = foerP.concat([pkt('SK2', 40, 'SK 2 TOPP LOKK', 15, 4, 101.5)]);
+  r.koder = Ror.koderFra(r.punkter, foerK);
+  r.koder['SK 2 TOPP LOKK'].punkttype = '';             // som etter importen: ingen type
+  const b2 = Ror.byggLinjer(r, { maksAvstand: 25 }, p => ({ x: p.o, y: p.n }));
+  const res2 = Object.assign({}, res, { bygg: b2, linjer: b2.linjer });
+  paastand('ikke med i den vanlige punkteksporten (ingen type)', !RorEksport.punktobjekter(app, res2).some(q => q.kode === 'SK 2 TOPP LOKK'));
+  paastand('men med blant Gemini-punktene', GeminiGmi.punkter(app, res2).some(q => q.kode === 'SK 2 TOPP LOKK'));
+  r.gemini.punkt['SK 2 TOPP LOKK'] = { fcode: 'KUM', hoyderef: 'TOPP_UTVENDIG', stedfesting: 'ÅPEN_KUM' };
+  GeminiGmi.sikreGuid(app, res2);
+  paastand('  og i fila når den har Gemini-kode', /^_FIELDVALUES SK2;KUM;/m.test(GeminiGmi.gmi(app, res2)));
+
+  console.log('\n3d. Valgt bort i «Se over»');
+  const kum1 = GeminiGmi.punkter(app, res2).find(q => q.id === 'K1');
+  const spill = GeminiGmi.ledninger(app, res2).find(l => l.kode === 'SP 160');
+  r.gemini.ute = { [GeminiGmi.nokkelP(kum1)]: true, [GeminiGmi.nokkelL(spill)]: true };
+  const g3 = GeminiGmi.gmi(app, res2);
+  paastand('kummen og spillvannsledningen er ikke i fila', !/^_FIELDVALUES K1;/m.test(g3) && !/;SP;/.test(g3)
+    && (g3.match(/^:L /gm) || []).length === 1, (g3.match(/^_FIELDVALUES [^;]*;[^;]*;/gm) || []).join(' | '));
+  paastand('  en kode der alt er valgt bort, trenger ingen svar', (() => {
+    const s = r.gemini.ledning['SP 160'];
+    r.gemini.ledning['SP 160'] = { fcode: 'SP' };
+    const m = GeminiGmi.mangler(app, res2);
+    r.gemini.ledning['SP 160'] = s;
+    return !m.length;
+  })());
+  paastand('  svaret sier hva som er valgt bort', GeminiGmi.utenfor(app, res2).some(t => /Valgt bort i «Se over»: 1 ledning og 1 punkt/.test(t)),
+    GeminiGmi.utenfor(app, res2).join(' | '));
+  paastand('  mangler med egen liste (dialogen før lagring)', GeminiGmi.mangler(app, res2, new Set()).length === 0
+    && GeminiGmi.medPunkter(app, res2, new Set()).length === GeminiGmi.medPunkter(app, res2).length + 1);
+
+  r.punkter = foerP; r.koder = foerK; r.gemini = JSON.parse(foerG);
+}
+
 console.log('\n4. Mot ekte TT-filer (bare når stien er gitt)');
 if (process.env.TT_GMI) {
   const tt = Buffer.from(fs.readFileSync(process.env.TT_GMI)).toString('latin1').split('\r\n');

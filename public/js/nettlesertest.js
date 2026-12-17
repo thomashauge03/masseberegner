@@ -13549,6 +13549,16 @@ ${rader.join('\n')}
       felt(rad('ledning', 'SP 160'), 'fcode').dispatchEvent(new Event('change', { bubbles: true }));
       this.sjekk('  og merket går bort når feltet røres', !felt(rad('ledning', 'SP 160'), 'fcode').classList.contains('forslag'));
 
+      this.sjekk('  «alle rader» øverst i tabellene', !!innhold.querySelector('table[data-del="ledning"] select[data-alle="hoyderef"]')
+        && !!innhold.querySelector('table[data-del="punkt"] select[data-alle="stedfesting"]'));
+
+      // steg 2: «Se over» – knappene for filene står der
+      id('geminiNeste').click();
+      await this.vent(50);
+      this.sjekk('«Se over» viser hver ledning og hvert punkt med en hake',
+        innhold.querySelectorAll('[data-oversikt="ledning"] tbody input[data-nokkel]').length === 2
+        && innhold.querySelectorAll('[data-oversikt="punkt"] tbody input[data-nokkel]').length === 2
+        && [...innhold.querySelectorAll('input[data-nokkel]')].every(b => b.checked));
       this.sjekk('  knappene sier TT-format', id('geminiLag').textContent === 'Lag .gmi (TT-format)' && id('geminiSosi').textContent === 'Lag SOSI (TT-format)', id('geminiLag').textContent + ' / ' + id('geminiSosi').textContent);
 
       // «Lag .gmi» uten det som mangler: ingen fil, lista vises, dialogen står
@@ -13559,6 +13569,9 @@ ${rader.join('\n')}
       this.sjekk('  men lista over hva som mangler', /Fila er ikke laget/.test(lista) && /høydereferanse/i.test(lista)
         && /innmålt av/.test(lista) && /vann 110/.test(lista), lista.slice(0, 200));
       this.sjekk('  og dialogen står oppe', !id('dialog').classList.contains('skjult'));
+      id('geminiTilbake').click();
+      await this.vent(50);
+      this.sjekk('«Tilbake» går til kodene', !!rad('ledning', 'vann 110'));
 
       // fyll ut det som mangler, og lagre
       const sett = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
@@ -13594,6 +13607,8 @@ ${rader.join('\n')}
       await this.vent(50);
       this.sjekk('dialogen viser det lagrede neste gang', felt(rad('ledning', 'vann 110'), 'material').value === 'PE'
         && felt(rad('punkt', 'kum 1000'), 'kumform').value === 'R');
+      id('geminiNeste').click();
+      await this.vent(50);
       id('geminiLag').click();
       await this.vent(50);
       const fil = filer[0];
@@ -13612,6 +13627,8 @@ ${rader.join('\n')}
 
       // SOSI-knappen: samme objekter, origo i hjørnet
       id('knappEksportGemini').click();
+      await this.vent(50);
+      id('geminiNeste').click();
       await this.vent(50);
       id('geminiSosi').click();
       await this.vent(50);
@@ -13651,6 +13668,44 @@ ${rader.join('\n')}
       id('geminiAvbryt').click();
       await this.vent(50);
       App.P.ror.gemini = lagretNa;
+
+      /* «SE OVER»: én kum tas bort før fila lages. Den er ikke i fila, svaret
+         sier det, valget huskes i prosjektet – og angre tar det tilbake. */
+      {
+        id('knappEksportGemini').click();
+        await this.vent(50);
+        id('geminiNeste').click();
+        await this.vent(50);
+        const kum = innhold.querySelectorAll('[data-oversikt="punkt"] tbody input[data-nokkel]')[0];
+        const nokkel = kum.dataset.nokkel;
+        kum.checked = false;
+        kum.dispatchEvent(new Event('change', { bubbles: true }));
+        await this.vent(20);
+        const gr = innhold.querySelector('[data-oversikt="punkt"] input[data-gruppe]');
+        this.sjekk('en hake tatt bort: overskriften står halvveis, telleren sier 1 punkt',
+          gr.indeterminate && /2 ledninger og 1 punkt/.test(id('geminiTelling').textContent), id('geminiTelling').textContent);
+        const poster2 = App.historikk.bakover.length, antall = filer.length;
+        id('geminiLag').click();
+        await this.vent(50);
+        const ny = filer[antall], nyTekst = ny && ny.bytes ? new TextDecoder('windows-1252').decode(ny.bytes) : '';
+        this.sjekk('  fila har bare den andre kummen', (nyTekst.match(/^:P /gm) || []).length === 1
+          && (nyTekst.match(/^:L /gm) || []).length === 2, nyTekst.slice(0, 80));
+        this.sjekk('  svaret sier at ett punkt er valgt bort', /Valgt bort i «Se over»: 1 punkt/.test(id('eksportsvar').textContent),
+          id('eksportsvar').textContent.slice(0, 200));
+        this.sjekk('  valget ligger i prosjektet, med én angrepost', App.P.ror.gemini.ute[nokkel] === true
+          && App.historikk.bakover.length === poster2 + 1, `${poster2} → ${App.historikk.bakover.length}`);
+        id('knappEksportGemini').click();
+        await this.vent(50);
+        id('geminiNeste').click();
+        await this.vent(50);
+        const b = [...innhold.querySelectorAll('input[data-nokkel]')].find(x => x.dataset.nokkel === nokkel);
+        this.sjekk('  og haken står borte neste gang', !!b && !b.checked);
+        id('geminiAvbryt').click();
+        await this.vent(50);
+        await App.angre();
+        await this.vent(200);
+        this.sjekk('  angre tar kummen tilbake', !(App.P.ror.gemini.ute || {})[nokkel]);
+      }
 
       // Escape lukker uten å lagre
       id('knappEksportGemini').click();

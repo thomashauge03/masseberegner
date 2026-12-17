@@ -1215,6 +1215,16 @@ table.geminitabell .minitall { width: 72px; }
 table.geminitabell .minitekst { width: 90px; }
 .geminikryss { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; }
 #geminiMangler ul { margin: 4px 0 0 18px; padding: 0; font-size: 12.5px; }
+/* «Alle rader» øverst i kodetabellene, og «Se over»: en kode per linje, radene under */
+table.geminitabell tr.geminialle th, table.geminitabell tr.geminialle td { background: var(--flate-2); text-transform: none; letter-spacing: 0; }
+.geminigruppe { border-bottom: 1px solid var(--kant); padding: 4px 0; }
+.geminigruppe > summary { cursor: pointer; font-size: 13px; padding: 4px 0; }
+.geminigruppe > table.geminitabell { margin: 4px 0 8px 22px; }
+.geminitelle { color: var(--blekk-svak); font-size: 12px; margin-left: 8px; }
+table.geminitabell tr.geminiute td { opacity: .45; text-decoration: line-through; }
+table.geminitabell tr.geminiute td:first-child { opacity: 1; text-decoration: none; }
+.geminisum { font-weight: 600; margin: 6px 0; }
+.geminiikke { margin: 4px 0 4px 18px; padding: 0; font-size: 12.5px; }
 /* Et forslag lest av koden, ikke lagret ennå – det skal synes at det ikke er valgt. */
 /* Gjennomskinnelig gult, så teksten holder kontrast i både mørk og lys modus. */
 #dialoginnhold .forslag { background-color: rgba(245, 158, 11, 0.2); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.75); }
