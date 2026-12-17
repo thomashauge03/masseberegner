@@ -13682,6 +13682,23 @@ ${rader.join('\n')}
         kum.dispatchEvent(new Event('change', { bubbles: true }));
         await this.vent(20);
         const gr = innhold.querySelector('[data-oversikt="punkt"] input[data-gruppe]');
+        // kartet viser det samme: kummen er av der også, og et klikk i kartet tar den med igjen og bort igjen
+        const iKart = [...innhold.querySelectorAll('#geminiKart [data-nokkel]')].find(o => o.dataset.nokkel === nokkel);
+        this.sjekk('kartet viser kummen som tatt bort', !!iKart && iKart.classList.contains('av'));
+        const klikk = el => {
+          const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+          el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y, pointerId: 1 }));
+          el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x, clientY: y, pointerId: 1 }));
+        };
+        klikk(iKart.querySelector('circle'));
+        this.sjekk('  et klikk i kartet tar den med igjen – haken følger', !iKart.classList.contains('av') && kum.checked
+          && /2 ledninger og 2 punkt/.test(id('geminiTelling').textContent), id('geminiTelling').textContent);
+        const ror = innhold.querySelector('#geminiKart [data-nokkel^="l:"]');
+        klikk(ror.querySelector('.geminitreff'));
+        const rorBoks = [...innhold.querySelectorAll('tbody input[data-nokkel]')].find(b => b.dataset.nokkel === ror.dataset.nokkel);
+        this.sjekk('  et klikk på et rør tar det bort, også i lista', ror.classList.contains('av') && !rorBoks.checked);
+        klikk(ror.querySelector('.geminitreff'));
+        klikk(iKart.querySelector('circle'));
         this.sjekk('en hake tatt bort: overskriften står halvveis, telleren sier 1 punkt',
           gr.indeterminate && /2 ledninger og 1 punkt/.test(id('geminiTelling').textContent), id('geminiTelling').textContent);
         const poster2 = App.historikk.bakover.length, antall = filer.length;

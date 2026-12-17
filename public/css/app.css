@@ -1225,6 +1225,21 @@ table.geminitabell tr.geminiute td { opacity: .45; text-decoration: line-through
 table.geminitabell tr.geminiute td:first-child { opacity: 1; text-decoration: none; }
 .geminisum { font-weight: 600; margin: 6px 0; }
 .geminiikke { margin: 4px 0 4px 18px; padding: 0; font-size: 12.5px; }
+/* Kartet i «Se over»: klikk slår av og på – det som er av, står stiplet og svakt */
+.geminikart { position: relative; border: 1px solid var(--kant); border-radius: 8px; background: var(--flate-2); margin: 8px 0 4px; }
+#geminiKart { display: block; width: 100%; height: min(52vh, 460px); cursor: grab; touch-action: none; user-select: none; }
+#geminiKart:active { cursor: grabbing; }
+.geminikartknapper { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+#geminiKart polyline { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+#geminiKart .geminibak { stroke: var(--blekk-svak); stroke-width: 1; opacity: .35; fill: none; }
+#geminiKart circle.geminibak { fill: var(--blekk-svak); }
+#geminiKart .geminitreff { stroke: transparent; stroke-width: 14; cursor: pointer; }
+#geminiKart .geministrek { stroke: var(--farge); stroke-width: 2.5; pointer-events: none; }
+#geminiKart .geminiobj .geminiprikk { fill: var(--ror-punkt); stroke: #222; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: pointer; }
+#geminiKart .geminiobj.av .geministrek { stroke: var(--hm-raud, #e0533d); stroke-dasharray: 5 4; opacity: .9; }
+#geminiKart .geminiobj.av .geminiprikk { fill: transparent; stroke: var(--hm-raud, #e0533d); stroke-width: 2.5; }
+#geminiKart .geminiobj:hover .geministrek, #geminiKart .geminiobj.markert .geministrek { stroke-width: 5; opacity: 1; }
+#geminiKart .geminiobj:hover .geminiprikk, #geminiKart .geminiobj.markert .geminiprikk { stroke: var(--hm-raud, #e0533d); stroke-width: 3; }
 /* Et forslag lest av koden, ikke lagret ennå – det skal synes at det ikke er valgt. */
 /* Gjennomskinnelig gult, så teksten holder kontrast i både mørk og lys modus. */
 #dialoginnhold .forslag { background-color: rgba(245, 158, 11, 0.2); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.75); }

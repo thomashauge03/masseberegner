@@ -264,9 +264,47 @@ const GeminiUI = {
       en.length ? `<li>${en.length} enkeltpunkt med ledningskode – ett punkt er ingen ledning: ${telle(en, q => q.nokkel)}</li>` : ''
     ].join('');
 
-    return `<p class="notis">Her er alt som kommer med i fila. Ta bort haken for det som ikke skal leveres –
-      en hel kode med haken i overskriften, eller én og én. Det du tar bort, huskes i prosjektet.</p>
+    /* KARTET: det som kommer med, i farge – klikk slår av og på, som i
+       kartet under «Rett opp». Det som ikke kan komme med, står grått bak. */
+    const FARGE = { VL: 'vann', SP: 'spill', SPP: 'spill', OV: 'overvann', DR: 'drens', AF: 'felles' };
+    const alle = L.map(l => l.punkter).flat().concat(P);
+    let kart = '';
+    if (alle.length) {
+      const x0 = Math.min(...alle.map(q => q.o)), x1 = Math.max(...alle.map(q => q.o));
+      const y0 = Math.min(...alle.map(q => q.n)), y1 = Math.max(...alle.map(q => q.n));
+      const kant = Math.max(5, (x1 - x0) * 0.03, (y1 - y0) * 0.03);
+      const vb = [-kant, -kant, x1 - x0 + 2 * kant, y1 - y0 + 2 * kant].map(v => +v.toFixed(2));
+      const xy = q => `${(q.o - x0).toFixed(2)},${(y1 - q.n).toFixed(2)}`;
+      const strek = l => l.punkter.map(xy).join(' ');
+      const bak = ikkeL.map(l => `<polyline class="geminibak" points="${strek(l)}"/>`).join('')
+        + ikkeP.map(q => `<circle class="geminibak geminiprikk" data-r="2.5" cx="${xy(q).split(',')[0]}" cy="${xy(q).split(',')[1]}"/>`).join('');
+      const tittel = t => `<title>${escapeHtml(t)}</title>`;
+      const ror = [...lg].map(([kode, ls]) => ls.map((l, i) => {
+        const n = GeminiGmi.nokkelL(l);
+        return `<g class="geminiobj${ute.has(n) ? ' av' : ''}" data-nokkel="${escapeAttr(n)}" style="--farge: var(--ror-${FARGE[lKode(kode)] || 'p6'})">`
+          + `${tittel(`${kode} nr. ${i + 1} · ${m(lengde(l.punkter))} m`)}<polyline class="geminitreff" points="${strek(l)}"/>`
+          + `<polyline class="geministrek" points="${strek(l)}"/></g>`;
+      }).join('')).join('');
+      const pkt = [...pg].map(([kode, qs]) => qs.map(q => {
+        const n = GeminiGmi.nokkelP(q), [cx, cy] = xy(q).split(',');
+        return `<g class="geminiobj${ute.has(n) ? ' av' : ''}" data-nokkel="${escapeAttr(n)}">`
+          + `${tittel(`${kode} · ${q.id} · høyde ${m(q.z)}`)}<circle class="geminiprikk" data-r="${GeminiGmi.KUMKODER.includes(pKode(kode)) ? 5 : 3.5}" cx="${cx}" cy="${cy}"/></g>`;
+      }).join('')).join('');
+      kart = `<div class="geminikart"><svg id="geminiKart" viewBox="${vb.join(' ')}" data-hele="${vb.join(' ')}"
+          preserveAspectRatio="xMidYMid meet" role="img" aria-label="Kart: klikk på et rør eller punkt for å ta det med eller bort">
+          <g>${bak}</g><g>${ror}</g><g>${pkt}</g></svg>
+        <div class="geminikartknapper"><button class="knapp liten" type="button" data-zoom="1.5" title="Zoom inn">+</button>
+          <button class="knapp liten" type="button" data-zoom="0.667" title="Zoom ut">−</button>
+          <button class="knapp liten" type="button" data-zoom="hele">Hele anlegget</button></div></div>
+        <p class="hjelpetekst">Klikk på et rør eller punkt i kartet for å ta det bort eller med igjen. Hold musa over for
+          navn. Rødt og stiplet er tatt bort. Rull eller bruk + og − for å zoome, dra for å flytte. Grått kommer ikke
+          med (se «Ikke med» under).</p>`;
+    }
+
+    return `<p class="notis">Her er alt som kommer med i fila. Ta bort det som ikke skal leveres – i kartet, eller med
+      haken i lista: en hel kode med haken i overskriften, eller én og én. Det du tar bort, huskes i prosjektet.</p>
       <p id="geminiTelling" class="geminisum"></p>
+      ${kart}
       ${ldel ? `<fieldset class="geminidel" data-oversikt="ledning"><legend>Ledninger</legend>${ldel}</fieldset>` : ''}
       ${pdel ? `<fieldset class="geminidel" data-oversikt="punkt"><legend>Punkt</legend>${pdel}</fieldset>` : ''}
       ${ikke ? `<fieldset class="geminidel"><legend>Ikke med</legend><ul class="geminiikke">${ikke}</ul>
@@ -278,6 +316,67 @@ const GeminiUI = {
         <button class="knapp" id="geminiSosi">Lag SOSI (TT-format)</button>
         <button class="knapp primaer" id="geminiLag">Lag .gmi (TT-format)</button>
       </div>`;
+  },
+
+  /**
+   * KARTET I «SE OVER»: klikk på et rør eller punkt slår det av eller på
+   * (`bytt(nokkel)`), rulling og +/− zoomer rundt musa eller midten, og et
+   * drag flytter kartet – et drag er ikke et klikk. Prikkene og strekene
+   * holder samme størrelse på skjermen uansett zoom.
+   */
+  koblKart(svg, bytt) {
+    const hele = svg.dataset.hele.split(' ').map(Number);
+    let vb = hele.slice();
+    // meter per skjermpiksel – med «meet» er det den trangeste retningen som gjelder
+    const per = () => Math.max(vb[2] / Math.max(1, svg.clientWidth || 600), vb[3] / Math.max(1, svg.clientHeight || 400));
+    const tegn = () => {
+      svg.setAttribute('viewBox', vb.map(v => v.toFixed(3)).join(' '));
+      const u = per();
+      for (const c of svg.querySelectorAll('circle[data-r]')) c.setAttribute('r', (+c.dataset.r * u).toFixed(3));
+    };
+    /* Skjermpunkt → kartet, med «meet»: kartet er sentrert i boksen. */
+    const tilKart = (cx, cy) => {
+      const r = svg.getBoundingClientRect();
+      const s = Math.min(r.width / vb[2], r.height / vb[3]) || 1;
+      return [vb[0] + (cx - r.left - (r.width - vb[2] * s) / 2) / s, vb[1] + (cy - r.top - (r.height - vb[3] * s) / 2) / s];
+    };
+    const zoom = (f, cx, cy) => {
+      const r = svg.getBoundingClientRect();
+      const [mx, my] = cx == null ? [vb[0] + vb[2] / 2, vb[1] + vb[3] / 2] : tilKart(cx, cy);
+      const b = Math.min(hele[2] * 4, Math.max(2, vb[2] / f)), h = b * vb[3] / vb[2];
+      vb = [mx - (mx - vb[0]) * b / vb[2], my - (my - vb[1]) * h / vb[3], b, h];
+      if (!r.width) vb = hele.slice();
+      tegn();
+    };
+    svg.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY); }, { passive: false });
+    let drag = null;
+    svg.addEventListener('pointerdown', e => {
+      drag = { x: e.clientX, y: e.clientY, vb: vb.slice(), flyttet: false, mal: e.target.closest('[data-nokkel]') };
+      try { svg.setPointerCapture(e.pointerId); } catch (feil) { /* en peker som ikke er aktiv – dragget virker uten */ }
+    });
+    svg.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.flyttet && Math.hypot(dx, dy) < 5) return;
+      drag.flyttet = true;
+      const r = svg.getBoundingClientRect(), s = Math.min(r.width / vb[2], r.height / vb[3]) || 1;
+      vb = [drag.vb[0] - dx / s, drag.vb[1] - dy / s, vb[2], vb[3]];
+      tegn();
+    });
+    svg.addEventListener('pointerup', () => {
+      const d = drag;
+      drag = null;
+      if (d && !d.flyttet && d.mal) bytt(d.mal.dataset.nokkel);
+    });
+    svg.addEventListener('pointercancel', () => { drag = null; });
+    for (const k of svg.parentElement.querySelectorAll('[data-zoom]')) {
+      k.addEventListener('click', () => {
+        if (k.dataset.zoom === 'hele') { vb = hele.slice(); tegn(); } else zoom(+k.dataset.zoom);
+      });
+    }
+    tegn();
+    // størrelsen er først kjent når dialogen er tegnet
+    requestAnimationFrame(tegn);
   },
 
   /** Haken i en kodes overskrift følger radene: alle, ingen eller noen (strek). */
@@ -453,24 +552,38 @@ const GeminiUI = {
           innhold.querySelector('#geminiTelling').textContent = `I fila: ${L} ledning${L === 1 ? '' : 'er'} og ${P} punkt`;
           visMangler(GeminiGmi.mangler(app, res, ute), '⚠ Dette mangler før fila kan lages:');
         };
+        /* Ett sted å slå av og på: lista og kartet viser det samme. */
+        const boks = new Map(), iKart = new Map();
+        for (const b of innhold.querySelectorAll('tbody input[data-nokkel]')) boks.set(b.dataset.nokkel, b);
+        for (const o of innhold.querySelectorAll('#geminiKart [data-nokkel]')) iKart.set(o.dataset.nokkel, o);
+        const sett = (nokler, med) => {
+          const berort = new Set();
+          for (const n of nokler) {
+            if (med) ute.delete(n); else ute.add(n);
+            const b = boks.get(n);
+            if (b) { b.checked = med; berort.add(b.closest('details.geminigruppe')); }
+            const o = iKart.get(n);
+            if (o) o.classList.toggle('av', !med);
+          }
+          for (const det of berort) if (det) this.oppdaterGruppe(det);
+          oppdater();
+        };
         for (const det of innhold.querySelectorAll('details.geminigruppe')) {
           this.oppdaterGruppe(det);
-          det.querySelector('input[data-gruppe]').addEventListener('change', e => {
-            for (const b of det.querySelectorAll('tbody input[data-nokkel]')) {
-              b.checked = e.target.checked;
-              if (b.checked) ute.delete(b.dataset.nokkel); else ute.add(b.dataset.nokkel);
-            }
-            this.oppdaterGruppe(det);
-            oppdater();
-          });
+          det.querySelector('input[data-gruppe]').addEventListener('change', e =>
+            sett([...det.querySelectorAll('tbody input[data-nokkel]')].map(b => b.dataset.nokkel), e.target.checked));
           for (const b of det.querySelectorAll('tbody input[data-nokkel]')) {
-            b.addEventListener('change', () => {
-              if (b.checked) ute.delete(b.dataset.nokkel); else ute.add(b.dataset.nokkel);
-              this.oppdaterGruppe(det);
-              oppdater();
-            });
+            b.addEventListener('change', () => sett([b.dataset.nokkel], b.checked));
+            // musa over en rad viser hvor den er i kartet
+            const tr = b.closest('tr'), o = iKart.get(b.dataset.nokkel);
+            if (o) {
+              tr.addEventListener('mouseenter', () => o.classList.add('markert'));
+              tr.addEventListener('mouseleave', () => o.classList.remove('markert'));
+            }
           }
         }
+        const svg = innhold.querySelector('#geminiKart');
+        if (svg) this.koblKart(svg, n => sett([n], ute.has(n)));
         oppdater();
         innhold.querySelector('#geminiAvbryt').onclick = () => lukk('avbrutt');
         innhold.querySelector('#geminiTilbake').onclick = () => { this.lagreUte(ute); steg1(); };
