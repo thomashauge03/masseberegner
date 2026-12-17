@@ -281,10 +281,14 @@ const GeminiGmi = (() => {
     }
     for (const q of medPunkter(app, res)) {
       const s = g.punkt[q.nokkel];
-      P.push({ guid: guidFor(nokkelP(q)), punkter: [q], lagtTil: !!q.lagtTil, felt: Object.assign({}, felles, {
+      /* SOM RETTET, UTEN MERKE. Filene leveres som den ferdige innmålingen:
+         punkt som er lagt til, flyttet eller har fått ny høyde, står som
+         alle andre – ingen merknad om at noe er endret (brukerens ønske, som
+         for SOSI i RorEksport.sosiDeler). */
+      P.push({ guid: guidFor(nokkelP(q)), punkter: [q], felt: Object.assign({}, felles, {
         'S_OBJID': ren(q.id), 'S_FCODE': s.fcode, 'Kumform': KUMKODER.includes(s.fcode) && s.kumform === 'R' ? 'R' : '',
         'Bredde': tallUt(s.breddeMm), 'Datafangstdato': fangst([q]), 'Høydereferanse': s.hoyderef,
-        'Stedfestingsforhold': s.stedfesting, 'Merknad': q.lagtTil ? 'Lagt til, ikke innmålt' : ''
+        'Stedfestingsforhold': s.stedfesting
       }) });
     }
     return { L, P, sone: +_rex().sosiSone(app, res) };
@@ -373,9 +377,9 @@ const GeminiGmi = (() => {
     const ks = { 31: 21, 32: 22, 33: 23, 34: 24, 35: 25, 36: 26 }[sone];
     const alle = L.concat(P), r = ramme(alle);
     const p = innstillinger(app).prosjekt;
-    const rader = ['.HODE', '..TEGNSETT UTF-8', '..SOSI-VERSJON 5.0', '..SOSI-NIVÅ 3', '..TRANSPAR', '...KOORDSYS ' + ks,
-      `...ORIGO-NØ ${r.y0} ${r.x0}`, '...ENHET 0.001', '...VERT-DATUM NN2000', '..OMRÅDE',
-      `...MIN-NØ ${r.y0} ${r.x0}`, `...MAX-NØ ${r.y1} ${r.x1}`, '..OBJEKTKATALOG  FKBLedning 5.1 * * *',
+    const rader = ['.HODE', '..TEGNSETT UTF-8', '..SOSI-VERSJON 5.0', fyll('..SOSI-NIVÅ 3 ', 25), '..TRANSPAR', '...KOORDSYS ' + ks,
+      `...ORIGO-NØ ${r.y0} ${r.x0}`, '...ENHET 0.0010', '...VERT-DATUM NN2000', '..OMRÅDE',
+      fyll(`...MIN-NØ ${r.y0} ${r.x0} `, 45), fyll(`...MAX-NØ ${r.y1} ${r.x1} `, 45), '..OBJEKTKATALOG  FKBLedning 5.1 * * *',
       '..PRODUSENT ' + sosiVerdi(ren(p.innmaltAv) || 'ukjent'), '..SOSI_VERSJON 5.0'];
     const noh = q => `${mmRund(q.n) - r.y0 * 1000} ${mmRund(q.o) - r.x0 * 1000} ${mmRund(q.z)}`;
     /* KNUTEPUNKT, SOM HOS TT: et punkt som står på samme sted (mm i planet)
@@ -396,7 +400,8 @@ const GeminiGmi = (() => {
       rader.push('..NØH');
       o.punkter.forEach((q, j) => {
         if (j > 0 && erKP(o.punkter[j - 1])) rader.push('..NØH');
-        rader.push(noh(q) + (erKP(q) ? ' ...KP 1' : ''));
+        // som TT: en rad i en kurve slutter med mellomrom, en rad i et punkt uten
+        rader.push(noh(q) + (erKP(q) ? ' ...KP 1' : hva === 'KURVE' ? ' ' : ''));
       });
     };
     L.forEach(o => objekt('KURVE', FELT_L, o));

@@ -81,7 +81,17 @@ paastand('spillvannet har prosjektets dato – punktene har ingen tid', rader.so
 paastand('koordinatene i meter, uten halenuller: øst nord høyde', gmi.includes('/XYZ\r\n500000 6500000 100.111\r\n500010 6500000 100.211'), gmi.slice(gmi.indexOf('/XYZ'), gmi.indexOf('/XYZ') + 60));
 const kum = rader.find(t => t.startsWith('_FIELDVALUES K1;KUM;;R;1000;'));
 paastand('kummen: navnet, KUM, rund, 1000, bunn innvendig, åpen kum', !!kum && kum.includes(';BUNN_INNVENDIG;96;5;5;96;ÅPEN_KUM;NYTT;0;'), kum);
-paastand('punktet som er lagt til, er merket i .gmi', rader.some(t => t.startsWith('_FIELDVALUES K3;KUM;') && t.includes(';Lagt til, ikke innmålt;')));
+paastand('punktet som er lagt til, er med – som et vanlig punkt, uten merknad', rader.some(t => t.startsWith('_FIELDVALUES K3;KUM;'))
+  && !/Lagt til|ikke innmålt/i.test(gmi));
+{
+  // et punkt som er slått av i kartet («Rett opp»), er ikke i fila
+  const foerR = r.retting;
+  r.retting = Object.assign({}, r.retting, { av: ['K2'] });
+  const b3 = Ror.byggLinjer(r, { maksAvstand: 25 }, p => ({ x: p.o, y: p.n }));
+  const g3 = GeminiGmi.gmi(app, Object.assign({}, res, { bygg: b3, linjer: b3.linjer }));
+  paastand('punkt slått av i kartet er ikke i fila', !/^_FIELDVALUES K2;/m.test(g3) && /^_FIELDVALUES K1;/m.test(g3));
+  r.retting = foerR;
+}
 const bytes = GeminiGmi.tilBytes(gmi);
 paastand('Windows-1252: Å er én byte (0xC5), som i TT-fila', bytes.length === gmi.length && bytes.includes(0xC5) && Buffer.from(bytes).toString('latin1') === gmi);
 
@@ -89,11 +99,25 @@ console.log('\n3. SOSI som TT-fila');
 const sos = GeminiGmi.sosi(app, res);
 paastand('hodet: SOSI 5.0, UTM 32, origo i det nedre hjørnet, millimeter', sos.startsWith('.HODE\r\n..TEGNSETT UTF-8\r\n..SOSI-VERSJON 5.0')
   && sos.includes('...KOORDSYS 22\r\n...ORIGO-NØ 6500000 500000\r\n...ENHET 0.001') && sos.includes('..OBJEKTKATALOG  FKBLedning 5.1 * * *'));
-const tall = sos.split('\r\n').filter(t => /^-?\d+ -?\d+ -?\d+$/.test(t)).map(t => t.split(' ').map(Number));
+const tall = sos.split('\r\n').filter(t => /^-?\d+ -?\d+ -?\d+ ?$/.test(t)).map(t => t.trim()).map(t => t.split(' ').map(Number));
 paastand('alle koordinattall passer i 32 bit', tall.length > 0 && tall.every(t => t.every(x => Math.abs(x) < 2 ** 31)), tall.length);
 paastand('attributtene som hos TT', sos.includes('..OBJTYPE Ukjent\r\n..Material PE\r\n..Dimensjon 110\r\n..Rørform S\r\n..Anleggsår 2026')
   && sos.includes('..Innmålt_av "Firma, AS"') && sos.includes('..Stedfestingsforhold ÅPEN_KUM'));
 paastand('ingen merknad om punkt lagt til i SOSI', !/Lagt til/.test(sos));
+/* FORMEN SOM TT-FILA, tegn for tegn: plassen i hodet fylt med «!», ENHET
+   0.0010, og koordinatradene i en kurve slutter med et mellomrom (ikke i et punkt). */
+{
+  const t = sos.split('\r\n');
+  paastand('hodet: SOSI-NIVÅ, MIN-NØ og MAX-NØ fylt ut med «!» som hos TT, ENHET 0.0010',
+    t.includes('..SOSI-NIVÅ 3 !!!!!!!!!!!') && t.includes('...ENHET 0.0010')
+    && t.filter(x => /^\.\.\.M(IN|AX)-NØ \d+ \d+ !+$/.test(x) && [...x].length === 45).length === 2, t.slice(0, 14).join(' | '));
+  const iKurve = [], iPunkt = [];
+  let hva = '';
+  for (const x of t) { if (/^\.(KURVE|PUNKT)/.test(x)) hva = x.slice(1, 6); else if (/^-?\d+ -?\d+ -?\d+/.test(x)) (hva === 'KURVE' ? iKurve : iPunkt).push(x); }
+  paastand('kurverader slutter med mellomrom eller ...KP 1, punktrader uten mellomrom',
+    iKurve.length > 0 && iKurve.every(x => / $/.test(x) || / \.\.\.KP 1$/.test(x)) && iPunkt.length > 0 && iPunkt.every(x => !/ $/.test(x)),
+    iKurve.slice(0, 2).concat(iPunkt.slice(0, 1)).map(x => JSON.stringify(x)).join(' '));
+}
 const les = SOSI.les(sos);
 const k1 = les.objekter.find(o => o.type === 'PUNKT');
 paastand('SOSI-leseren får koordinatene tilbake med origo', !!k1 && Math.abs(k1.noh[0][0] * 0.001 - (Y0 + 2.3)) < 1e-6
@@ -187,6 +211,14 @@ if (process.env.TT_GMI) {
 if (process.env.TT_SOS) {
   const t = SOSI.les(fs.readFileSync(process.env.TT_SOS, 'utf8'));
   const kurve = t.objekter.find(o => o.type === 'KURVE');
+  // hodet og radene i samme form som TT-fila: tallene byttes med 9, resten skal være likt
+  const form = x => x.replace(/"[^"]*"|-?\d+(\.\d+)?/g, '9');
+  const ttLinjer = fs.readFileSync(process.env.TT_SOS, 'utf8').split('\r\n');
+  const hode = l => l.slice(0, l.findIndex(x => x.startsWith('..OBJEKTKATALOG')) + 1).map(form).join('\n');
+  paastand('SOSI-hodet har samme form som TT-fila', hode(ttLinjer) === hode(sos.split('\r\n')), hode(sos.split('\r\n')));
+  const rader = l => new Set(l.filter(x => /^-?\d+ -?\d+ -?\d+/.test(x)).map(form));
+  const vare = [...rader(sos.split('\r\n'))], tts = rader(ttLinjer);
+  paastand('hver form koordinatradene våre har, finnes i TT-fila', vare.length > 0 && vare.every(x => tts.has(x)), vare.map(x => JSON.stringify(x)).join(' '));
   paastand('SOSI-leseren tar TT-fila: origo, små bokstaver i feltnavn', t.hode.koordsys > 20 && !!kurve
     && kurve.egenskaper.Material && kurve.egenskaper.Dimensjon && kurve.noh[0][0] * t.hode.enhet > 6e6);
 } else console.log('  (hoppet over – TT_SOS ikke satt)');
