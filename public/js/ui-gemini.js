@@ -149,7 +149,7 @@ const GeminiUI = {
     const tall = (kode, navn, verdi, ekstra = '') => `<input class="minitall" type="number" data-felt="${navn}" value="${escapeAttr(verdi == null ? '' : verdi)}" ${ekstra} aria-label="${escapeAttr(kode)}: ${navn}">`;
     const lrad = (kode, s) => {
       const v = (navn, liste) => this.valg(liste, s[navn], `data-felt="${navn}" aria-label="${escapeAttr(kode)}: ${navn}"`);
-      return `<tr data-kode="${escapeAttr(kode)}"><th scope="row"><button type="button" class="geminibort" data-bort="${escapeAttr(kode)}" title="Ta bort ${escapeAttr(kode)} fra kartet og fila – samme som å slå av koden i kodetabellen" aria-label="Ta bort ${escapeAttr(kode)}">✕</button><input class="geminikodenavn" data-gammel="${escapeAttr(kode)}" value="${escapeAttr(kode)}" autocomplete="off" spellcheck="false" aria-label="Navnet på ${escapeAttr(kode)}" title="Skriv et nytt navn – det gjelder i kartet, i prosjektet og i fila. Et navn som finnes, slår kodene sammen."></th><td class="tall">${f.antall.ledning.get(kode)}</td>
+      return `<tr data-kode="${escapeAttr(kode)}"><th scope="row"><button type="button" class="geminibort" data-bort="${escapeAttr(kode)}" title="Ta bort ${escapeAttr(kode)} fra kartet og fila – samme som å slå av koden i kodetabellen" aria-label="Ta bort ${escapeAttr(kode)}">✕</button>${this.fargevalg(kode)}<input class="geminikodenavn" data-gammel="${escapeAttr(kode)}" value="${escapeAttr(kode)}" autocomplete="off" spellcheck="false" aria-label="Navnet på ${escapeAttr(kode)}" title="Skriv et nytt navn – det gjelder i kartet, i prosjektet og i fila. Et navn som finnes, slår kodene sammen."></th><td class="tall">${f.antall.ledning.get(kode)}</td>
         <td>${v('fcode', 'ledning')}</td><td>${v('material', 'material')}</td>
         <td>${tall(kode, 'ytreMm', s.ytreMm, 'min="1" step="1"')}</td><td>${v('hoyderef', 'hoyderef')}</td></tr>`;
     };
@@ -169,7 +169,7 @@ const GeminiUI = {
 
     const prad = (kode, s) => {
       const v = (navn, liste, tomt) => this.valg(liste, s[navn], `data-felt="${navn}" aria-label="${escapeAttr(kode)}: ${navn}"`, tomt);
-      return `<tr data-kode="${escapeAttr(kode)}"><th scope="row"><button type="button" class="geminibort" data-bort="${escapeAttr(kode)}" title="Ta bort ${escapeAttr(kode)} fra kartet og fila – samme som å slå av koden i kodetabellen" aria-label="Ta bort ${escapeAttr(kode)}">✕</button><input class="geminikodenavn" data-gammel="${escapeAttr(kode)}" value="${escapeAttr(kode)}" autocomplete="off" spellcheck="false" aria-label="Navnet på ${escapeAttr(kode)}" title="Skriv et nytt navn – det gjelder i kartet, i prosjektet og i fila. Et navn som finnes, slår kodene sammen."></th><td class="tall">${f.antall.punkt.get(kode)}</td>
+      return `<tr data-kode="${escapeAttr(kode)}"><th scope="row"><button type="button" class="geminibort" data-bort="${escapeAttr(kode)}" title="Ta bort ${escapeAttr(kode)} fra kartet og fila – samme som å slå av koden i kodetabellen" aria-label="Ta bort ${escapeAttr(kode)}">✕</button>${this.fargevalg(kode)}<input class="geminikodenavn" data-gammel="${escapeAttr(kode)}" value="${escapeAttr(kode)}" autocomplete="off" spellcheck="false" aria-label="Navnet på ${escapeAttr(kode)}" title="Skriv et nytt navn – det gjelder i kartet, i prosjektet og i fila. Et navn som finnes, slår kodene sammen."></th><td class="tall">${f.antall.punkt.get(kode)}</td>
         <td>${v('fcode', 'punkt', '– ikke med –')}</td><td>${v('kumform', 'kumform', '–')}</td>
         <td>${tall(kode, 'breddeMm', s.breddeMm, 'min="1" step="1"')}</td>
         <td>${v('hoyderef', 'hoyderef')}</td><td>${v('stedfesting', 'stedfesting')}</td></tr>`;
@@ -303,7 +303,7 @@ const GeminiUI = {
     }).join('');
     const pkt = P.map(q => {
       utvid(q.nokkel, 'punkt', [q], 0);
-      return `<g class="geminiobj" data-nokkel="${escapeAttr(q.nokkel)}"><title>${escapeHtml(q.nokkel)} · ${escapeHtml(q.id)}</title>`
+      return `<g class="geminiobj" data-nokkel="${escapeAttr(q.nokkel)}" style="--farge: ${farge(q.nokkel)}"><title>${escapeHtml(q.nokkel)} · ${escapeHtml(q.id)}</title>`
         + `<circle class="geminiprikk" data-r="${GeminiGmi.erKum(q.nokkel, q.type) ? 4.5 : 3}" cx="${X(q).toFixed(2)}" cy="${Y(q).toFixed(2)}"/></g>`;
     }).join('');
     const skjult = !!this._skjulKart;
@@ -361,6 +361,16 @@ const GeminiUI = {
       if (!this._skjulKart && this._valgt != null) requestAnimationFrame(() => this.velgKode(rot, this._valgt));
     };
     const iKart = kode => [...svg.querySelectorAll('.geminiobj')].filter(o => o.dataset.nokkel === kode);
+    /* FARGE: endres den, endres den i kartet, kodetabellen og forhåndsvisningen */
+    for (const v of rot.querySelectorAll('select[data-farge]')) {
+      v.addEventListener('change', () => {
+        const kode = v.dataset.farge, stil = `var(--ror-${v.value}, var(--ror-p6))`;
+        if (!this.settFarge(kode, v.value)) return;
+        for (const s2 of rot.querySelectorAll('select[data-farge]')) if (s2.dataset.farge === kode) { s2.value = v.value; s2.style.setProperty('--farge', stil); }
+        iKart(kode).forEach(o => o.style.setProperty('--farge', stil));
+        this.app.status(`${kode} har fått fargen «${Ror.FARGER[v.value]}» – i kartet også. Kan angres`);
+      });
+    }
     for (const tr of rot.querySelectorAll('table[data-del] tr[data-kode]')) {
       const kode = tr.dataset.kode;
       // klikk hvor som helst i raden, eller Tab inn i et felt i den
@@ -396,6 +406,30 @@ const GeminiUI = {
       el.value = v.verdi;
       el.classList.toggle('forslag', v.forslag);
     }
+  },
+
+  /**
+   * FARGEN PÅ EN KODE – den samme som i kodetabellen og i kartet (`koder[kode].farge`,
+   * Ror.FARGER). Velgeren er en firkant i kodens farge.
+   */
+  fargevalg(kode) {
+    const k = (this.app.P.ror.koder || {})[kode] || {}, v = k.farge || 'p6';
+    return `<select class="geminifarge" data-farge="${escapeAttr(kode)}" style="--farge: var(--ror-${escapeAttr(v)}, var(--ror-p6))"
+      title="Farge i kartet – samme som i kodetabellen" aria-label="Farge på ${escapeAttr(kode)}">${Object.entries(Ror.FARGER).map(([f, t]) =>
+      `<option value="${escapeAttr(f)}"${f === v ? ' selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>`;
+  },
+
+  /** Gir koden fargen `farge` – med angrepost, og kartet tegnes på nytt. */
+  settFarge(kode, farge) {
+    const app = this.app, r = app.P.ror;
+    const k = (r.koder || {})[kode];
+    if (!k || k.farge === farge || !Ror.FARGER[farge]) return false;
+    app.merk(`farge på ${kode}`);
+    r.koder = Object.assign({}, r.koder, { [kode]: Object.assign({}, k, { farge }) });
+    if (typeof app.tegnAlt === 'function') app.tegnAlt();
+    if (typeof RorUI !== 'undefined' && RorUI.app && typeof RorUI.vis === 'function') RorUI.vis();
+    if (typeof app.planleggAutolagring === 'function') app.planleggAutolagring();
+    return true;
   },
 
   /** «Alle rader»: valget settes i hver rad i kolonnen, og velgeren står tom igjen. */

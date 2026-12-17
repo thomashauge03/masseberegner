@@ -13615,6 +13615,22 @@ ${rader.join('\n')}
         id('geminiKartVis').click();
       }
 
+      /* FARGE: samme farge som i kodetabellen og kartet – endres begge steder */
+      {
+        const v = rad('ledning', 'SP 160').querySelector('select[data-farge]');
+        const foer = App.P.ror.koder['SP 160'].farge, ny = foer === 'p3' ? 'p4' : 'p3';
+        this.sjekk('hver rad har fargen til koden', !!v && v.value === foer, v && v.value);
+        const poster = App.historikk.bakover.length;
+        v.value = ny;
+        v.dispatchEvent(new Event('change', { bubbles: true }));
+        const g = innhold.querySelector('#geminiKart .geminiobj[data-nokkel="SP 160"]');
+        this.sjekk('  en ny farge står i kodetabellen, med angrepost', App.P.ror.koder['SP 160'].farge === ny && App.historikk.bakover.length === poster + 1);
+        this.sjekk('  og forhåndsvisningen har den', !!g && g.style.getPropertyValue('--farge').includes('--ror-' + ny));
+        await App.angre();
+        await this.ventPaBeregning(30000);
+        this.sjekk('  angre setter den gamle fargen tilbake', App.P.ror.koder['SP 160'].farge === foer, App.P.ror.koder['SP 160'].farge);
+      }
+
       // steg 2: «Se over» – knappene for filene står der
       id('geminiNeste').click();
       await this.vent(50);

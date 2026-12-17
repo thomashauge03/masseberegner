@@ -1223,6 +1223,10 @@ table.geminitabell tr.geminialle th, table.geminitabell tr.geminialle td { backg
 /* kodenavnet kan skrives om rett i tabellen */
 input.geminikodenavn { font: inherit; font-weight: 700; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; width: 15em; }
 input.geminikodenavn:hover { border-color: var(--kant, #555); }
+/* fargen på koden: en firkant i fargen, med listen over farger når den åpnes */
+select.geminifarge { appearance: none; -webkit-appearance: none; width: 16px !important; min-width: 0; height: 16px; min-height: 0; padding: 0 !important; background-image: none !important; margin-right: 4px; vertical-align: middle; border: 1px solid rgba(255,255,255,.55); border-radius: 3px; background: var(--farge); color: transparent; cursor: pointer; font-size: 12px; }
+select.geminifarge:hover, select.geminifarge:focus-visible { outline: 2px solid var(--hm-gul, #b45309); outline-offset: 1px; }
+select.geminifarge option { color: var(--blekk, #eee); background: var(--flate-opp, #222); }
 input.geminikodenavn:focus { background: var(--flate-2); border-color: var(--hm-gul, #e8a33d); outline: none; }
 .geminitattbort ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .geminitattbort li { display: flex; align-items: center; gap: 8px; }
@@ -1245,7 +1249,7 @@ table.geminitabell tr.geminiute td:first-child { opacity: 1; text-decoration: no
 #geminiKart circle.geminibak { fill: var(--blekk-svak); }
 #geminiKart .geminitreff { stroke: transparent; stroke-width: 14; cursor: pointer; }
 #geminiKart .geministrek { stroke: var(--farge); stroke-width: 2.5; pointer-events: none; }
-#geminiKart .geminiobj .geminiprikk { fill: var(--ror-punkt); stroke: #222; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: pointer; }
+#geminiKart .geminiobj .geminiprikk { fill: var(--farge, var(--ror-punkt)); stroke: #222; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: pointer; }
 #geminiKart .geminiobj.av .geministrek { stroke: var(--hm-raud, #e0533d); stroke-dasharray: 5 4; opacity: .9; }
 #geminiKart .geminiobj.av .geminiprikk { fill: transparent; stroke: var(--hm-raud, #e0533d); stroke-width: 2.5; }
 #geminiKart .geminiobj:hover .geministrek, #geminiKart .geminiobj.markert .geministrek { stroke-width: 5; opacity: 1; }
