@@ -1217,6 +1217,16 @@ table.geminitabell .minitekst { width: 90px; }
 #geminiMangler ul { margin: 4px 0 0 18px; padding: 0; font-size: 12.5px; }
 /* «Alle rader» øverst i kodetabellene, og «Se over»: en kode per linje, radene under */
 table.geminitabell tr.geminialle th, table.geminitabell tr.geminialle td { background: var(--flate-2); text-transform: none; letter-spacing: 0; }
+/* ✕ i hver rad: tar koden bort fra kartet og fila */
+.geminibort { background: none; border: 1px solid transparent; color: var(--tekst-svak, #9aa); cursor: pointer; padding: 0 5px; margin-right: 6px; border-radius: 4px; font-size: 12px; line-height: 18px; }
+.geminibort:hover, .geminibort:focus-visible { color: var(--hm-raud); border-color: var(--hm-raud); }
+/* kodenavnet kan skrives om rett i tabellen */
+input.geminikodenavn { font: inherit; font-weight: 700; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; width: 15em; }
+input.geminikodenavn:hover { border-color: var(--kant, #555); }
+input.geminikodenavn:focus { background: var(--flate-2); border-color: var(--hm-gul, #e8a33d); outline: none; }
+.geminitattbort ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.geminitattbort li { display: flex; align-items: center; gap: 8px; }
+.geminitattbort li > span:first-child { text-decoration: line-through; color: var(--hm-raud); font-weight: 600; }
 .geminigruppe { border-bottom: 1px solid var(--kant); padding: 4px 0; }
 .geminigruppe > summary { cursor: pointer; font-size: 13px; padding: 4px 0; }
 .geminigruppe > table.geminitabell { margin: 4px 0 8px 22px; }
@@ -1240,6 +1250,18 @@ table.geminitabell tr.geminiute td:first-child { opacity: 1; text-decoration: no
 #geminiKart .geminiobj.av .geminiprikk { fill: transparent; stroke: var(--hm-raud, #e0533d); stroke-width: 2.5; }
 #geminiKart .geminiobj:hover .geministrek, #geminiKart .geminiobj.markert .geministrek { stroke-width: 5; opacity: 1; }
 #geminiKart .geminiobj:hover .geminiprikk, #geminiKart .geminiobj.markert .geminiprikk { stroke: var(--hm-raud, #e0533d); stroke-width: 3; }
+/* Forhåndsvisningen i steg 1: står fast øverst mens tabellen blas */
+.geminiforhand { position: sticky; top: 0; z-index: 3; background: var(--flate-opp); padding: 6px 0 4px; margin: 8px 0; border-bottom: 1px solid var(--kant); }
+.geminiforhandhode { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; min-height: 24px; }
+.geminiforhand .geminikart { margin: 4px 0 0; }
+.geminiforhand #geminiKart { height: min(28vh, 240px); }
+.geminiforhand.lukket .geminikart { display: none; }
+#geminiKart.harvalg .geminiobj:not(.valgt) { opacity: .28; }
+#geminiKart .geminiobj.valgt .geministrek { stroke-width: 5; }
+#geminiKart .geminiobj.valgt .geminiprikk { fill: var(--hm-gul, #e8a33d); stroke: #fff; stroke-width: 2.5; }
+table.geminitabell tr.valgt > th, table.geminitabell tr.valgt > td { background: color-mix(in srgb, var(--hm-gul, #e8a33d) 16%, transparent); }
+table.geminitabell tr.valgt > th:first-child { box-shadow: inset 3px 0 0 var(--hm-gul, #e8a33d); }
+.geminitabell tbody tr[data-kode] { cursor: pointer; }
 /* Et forslag lest av koden, ikke lagret ennå – det skal synes at det ikke er valgt. */
 /* Gjennomskinnelig gult, så teksten holder kontrast i både mørk og lys modus. */
 #dialoginnhold .forslag { background-color: rgba(245, 158, 11, 0.2); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.75); }

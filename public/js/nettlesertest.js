@@ -13552,6 +13552,69 @@ ${rader.join('\n')}
       this.sjekk('  «alle rader» øverst i tabellene', !!innhold.querySelector('table[data-del="ledning"] select[data-alle="hoyderef"]')
         && !!innhold.querySelector('table[data-del="punkt"] select[data-alle="stedfesting"]'));
 
+      /* NYTT NAVN RETT I TABELLEN – samme retting som «Gi navn» i kartet: det
+         gjelder i kartet, i prosjektet og i fila, og det målte navnet står. */
+      {
+        const navnfelt = kode => { const tr = rad('punkt', kode) || rad('ledning', kode); return tr && tr.querySelector('input.geminikodenavn'); };
+        this.sjekk('kodenavnet står i et felt i hver rad', !!navnfelt('kum 1000') && navnfelt('kum 1000').value === 'kum 1000'
+          && innhold.querySelectorAll('input.geminikodenavn').length === 3);
+        const fcodeFoer = felt(rad('punkt', 'kum 1000'), 'fcode').value;
+        const inn = navnfelt('kum 1000');
+        inn.value = 'SK 1 TOPP LOKK';
+        inn.dispatchEvent(new Event('change', { bubbles: true }));
+        for (let i = 0; i < 100 && !rad('punkt', 'SK 1 TOPP LOKK'); i++) await this.vent(50);
+        const pk = App.P.ror.punkter.filter(q => q.kode === 'SK 1 TOPP LOKK');
+        this.sjekk('  et nytt navn: raden heter det, den gamle er borte', !!rad('punkt', 'SK 1 TOPP LOKK') && !rad('punkt', 'kum 1000'));
+        this.sjekk('  begge punktene heter det i prosjektet, og det målte navnet står', pk.length === 2 && pk.every(q => q.maaltKode === 'kum 1000'),
+          JSON.stringify(pk.map(q => [q.kode, q.maaltKode])));
+        this.sjekk('  og i det som tegnes og eksporteres', GeminiGmi.punkter(App, App.resultat).filter(q => q.nokkel === 'SK 1 TOPP LOKK').length === 2);
+        this.sjekk('  valget i raden følger med, fortsatt som forslag', felt(rad('punkt', 'SK 1 TOPP LOKK'), 'fcode').value === fcodeFoer
+          && felt(rad('punkt', 'SK 1 TOPP LOKK'), 'fcode').classList.contains('forslag'));
+        this.sjekk('  og det andre i skjemaet står: SP 160 er ikke lenger forslag', !felt(rad('ledning', 'SP 160'), 'fcode').classList.contains('forslag')
+          && felt(rad('ledning', 'vann 110'), 'fcode').classList.contains('forslag'));
+        const tilbake = navnfelt('SK 1 TOPP LOKK');
+        tilbake.value = 'kum 1000';
+        tilbake.dispatchEvent(new Event('change', { bubbles: true }));
+        for (let i = 0; i < 100 && !rad('punkt', 'kum 1000'); i++) await this.vent(50);
+        this.sjekk('  det målte navnet tilbake: ingen retting igjen', !!rad('punkt', 'kum 1000')
+          && App.P.ror.punkter.filter(q => q.kode === 'kum 1000' && q.maaltKode === undefined).length === 2
+          && !Object.keys(App.P.ror.retting.navn || {}).length, JSON.stringify(App.P.ror.retting.navn));
+
+        /* ✕: koden er slått av i kartet – og er ikke i fila – og kan hentes tilbake */
+        rad('ledning', 'SP 160').querySelector('button[data-bort]').click();
+        for (let i = 0; i < 100 && rad('ledning', 'SP 160'); i++) await this.vent(50);
+        this.sjekk('✕ tar koden bort: av i kartet, ute av tabellen og fila', !rad('ledning', 'SP 160') && App.P.ror.koder['SP 160'].vis === false
+          && !GeminiGmi.ledninger(App, App.resultat).some(l => l.kode === 'SP 160'));
+        const hent = innhold.querySelector('button[data-tilbake="SP 160"]');
+        this.sjekk('  den står under «Tatt bort», med «Hent tilbake»', !!hent && /SP 160/.test(innhold.querySelector('.geminitattbort').textContent));
+        if (hent) hent.click();
+        for (let i = 0; i < 100 && !rad('ledning', 'SP 160'); i++) await this.vent(50);
+        this.sjekk('  «Hent tilbake» setter den på i kartet og i tabellen igjen', !!rad('ledning', 'SP 160') && App.P.ror.koder['SP 160'].vis === true
+          && !innhold.querySelector('.geminitattbort'));
+      }
+
+      /* FORHÅNDSVISNINGEN: en rad viser koden i kartet, og kartet viser raden */
+      {
+        const svg = innhold.querySelector('.geminiforhand #geminiKart');
+        this.sjekk('steg 1 har et forhåndsvisningskart med rørene og punktene', !!svg && svg.querySelectorAll('.geminiobj').length >= 4);
+        rad('ledning', 'SP 160').querySelector('td.tall').click();
+        const valgt = svg ? [...svg.querySelectorAll('.geminiobj.valgt')] : [];
+        this.sjekk('  klikk på en rad markerer den, og rørene dens i kartet', rad('ledning', 'SP 160').classList.contains('valgt')
+          && valgt.length === 1 && valgt.every(o => o.dataset.nokkel === 'SP 160') && svg.classList.contains('harvalg'));
+        this.sjekk('  og kartet går dit', svg.getAttribute('viewBox') !== svg.dataset.hele
+          && /SP 160/.test(id('geminiValgtTekst').textContent), svg.getAttribute('viewBox') + ' · ' + id('geminiValgtTekst').textContent);
+        const kum = svg.querySelector('.geminiobj[data-nokkel="kum 1000"] circle');
+        const ned = t => kum.dispatchEvent(new PointerEvent(t, { bubbles: true, clientX: 10, clientY: 10, pointerId: 1 }));
+        ned('pointerdown'); ned('pointerup');
+        this.sjekk('  klikk på kummen i kartet viser raden dens', rad('punkt', 'kum 1000').classList.contains('valgt')
+          && !rad('ledning', 'SP 160').classList.contains('valgt'));
+        felt(rad('ledning', 'vann 110'), 'material').dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        this.sjekk('  og å gå inn i et felt i en rad viser den koden', rad('ledning', 'vann 110').classList.contains('valgt'));
+        id('geminiKartVis').click();
+        this.sjekk('  kartet kan skjules', innhold.querySelector('.geminiforhand').classList.contains('lukket') && id('geminiKartVis').textContent === 'Vis kart');
+        id('geminiKartVis').click();
+      }
+
       // steg 2: «Se over» – knappene for filene står der
       id('geminiNeste').click();
       await this.vent(50);

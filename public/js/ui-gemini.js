@@ -149,7 +149,7 @@ const GeminiUI = {
     const tall = (kode, navn, verdi, ekstra = '') => `<input class="minitall" type="number" data-felt="${navn}" value="${escapeAttr(verdi == null ? '' : verdi)}" ${ekstra} aria-label="${escapeAttr(kode)}: ${navn}">`;
     const lrad = (kode, s) => {
       const v = (navn, liste) => this.valg(liste, s[navn], `data-felt="${navn}" aria-label="${escapeAttr(kode)}: ${navn}"`);
-      return `<tr data-kode="${escapeAttr(kode)}"><th scope="row">${escapeHtml(kode)}</th><td class="tall">${f.antall.ledning.get(kode)}</td>
+      return `<tr data-kode="${escapeAttr(kode)}"><th scope="row"><button type="button" class="geminibort" data-bort="${escapeAttr(kode)}" title="Ta bort ${escapeAttr(kode)} fra kartet og fila – samme som å slå av koden i kodetabellen" aria-label="Ta bort ${escapeAttr(kode)}">✕</button><input class="geminikodenavn" data-gammel="${escapeAttr(kode)}" value="${escapeAttr(kode)}" autocomplete="off" spellcheck="false" aria-label="Navnet på ${escapeAttr(kode)}" title="Skriv et nytt navn – det gjelder i kartet, i prosjektet og i fila. Et navn som finnes, slår kodene sammen."></th><td class="tall">${f.antall.ledning.get(kode)}</td>
         <td>${v('fcode', 'ledning')}</td><td>${v('material', 'material')}</td>
         <td>${tall(kode, 'ytreMm', s.ytreMm, 'min="1" step="1"')}</td><td>${v('hoyderef', 'hoyderef')}</td></tr>`;
     };
@@ -169,14 +169,15 @@ const GeminiUI = {
 
     const prad = (kode, s) => {
       const v = (navn, liste, tomt) => this.valg(liste, s[navn], `data-felt="${navn}" aria-label="${escapeAttr(kode)}: ${navn}"`, tomt);
-      return `<tr data-kode="${escapeAttr(kode)}"><th scope="row">${escapeHtml(kode)}</th><td class="tall">${f.antall.punkt.get(kode)}</td>
+      return `<tr data-kode="${escapeAttr(kode)}"><th scope="row"><button type="button" class="geminibort" data-bort="${escapeAttr(kode)}" title="Ta bort ${escapeAttr(kode)} fra kartet og fila – samme som å slå av koden i kodetabellen" aria-label="Ta bort ${escapeAttr(kode)}">✕</button><input class="geminikodenavn" data-gammel="${escapeAttr(kode)}" value="${escapeAttr(kode)}" autocomplete="off" spellcheck="false" aria-label="Navnet på ${escapeAttr(kode)}" title="Skriv et nytt navn – det gjelder i kartet, i prosjektet og i fila. Et navn som finnes, slår kodene sammen."></th><td class="tall">${f.antall.punkt.get(kode)}</td>
         <td>${v('fcode', 'punkt', '– ikke med –')}</td><td>${v('kumform', 'kumform', '–')}</td>
         <td>${tall(kode, 'breddeMm', s.breddeMm, 'min="1" step="1"')}</td>
         <td>${v('hoyderef', 'hoyderef')}</td><td>${v('stedfesting', 'stedfesting')}</td></tr>`;
     };
     const punkter = [...f.antall.punkt.keys()];
     const punktdel = punkter.length ? `<fieldset class="geminidel"><legend>Punkt – alle målte punkt, én rad per kode</legend>
-      <p class="hjelpetekst">Kummene står først. Velg en Gemini-kode for det som skal med; «– ikke med –» holder koden utenfor.</p>
+      <p class="hjelpetekst">Kummene står først. Velg en Gemini-kode for det som skal med; «– ikke med –» holder koden utenfor.
+      Navnet kan skrives om rett i tabellen; ✕ tar koden bort. Begge deler gjelder i kartet og fila også.</p>
       <div class="geminirull"><table class="geminitabell" data-del="punkt"><thead><tr><th scope="col">Kode</th><th scope="col">Antall</th>
       <th scope="col">Gemini-kode</th><th scope="col" title="Bare for kum, sandfang og slukkum">Form</th><th scope="col">Bredde mm</th>
       <th scope="col" title="Hva høyden er målt på">Høydereferanse</th><th scope="col">Stedfesting</th></tr>
@@ -189,13 +190,212 @@ const GeminiUI = {
       <span class="forslag geminiforklaring">gul ramme</span> er forslag – lest av koden og importen, eller det du valgte
       sist – og ikke lagret ennå. Sjekk dem. Høydereferansen er hva høyden i innmålingen er målt på.
       I neste steg ser du hver ledning og hvert punkt, og kan ta bort det som ikke skal med.</p>
-      ${prosjekt}${ledningdel}${punktdel}
+      ${prosjekt}${this.htmlKodekart()}${ledningdel}${punktdel}${this.htmlBort()}
       <div id="geminiMangler" class="listeboks"></div>
       <div class="knapperad" style="justify-content:flex-end">
         <button class="knapp" id="geminiAvbryt">Avbryt</button>
         <button class="knapp" id="geminiLagre">Lagre</button>
         <button class="knapp primaer" id="geminiNeste">Se over og lag fila →</button>
       </div>`;
+  },
+
+  /**
+   * KODENE SOM ER TATT BORT – med ✕ her eller «Med» i kodetabellen, det er det
+   * samme: koden er slått av i kartet, og da er den heller ikke i fila. Hver
+   * kan hentes tilbake. Bare koder med målte punkt i anlegget står her.
+   */
+  bortkoder() {
+    const r = this.app.P.ror, koder = r.koder || {}, antall = new Map();
+    const av = new Set((r.retting && r.retting.av) || []);
+    for (const p of r.punkter || []) {
+      if (av.has(p.id)) continue;
+      const k = Ror.kanonisk(r, p.kode);
+      if (koder[k] && koder[k].vis === false) antall.set(k, (antall.get(k) || 0) + 1);
+    }
+    return antall;
+  },
+
+  htmlBort() {
+    const bort = this.bortkoder();
+    if (!bort.size) return '';
+    return `<fieldset class="geminidel geminitattbort"><legend>Tatt bort – ikke i kartet og ikke i fila</legend><ul>${[...bort].map(([k, n]) =>
+      `<li><span>${escapeHtml(k)}</span> <span class="hjelpetekst">${n} punkt</span>
+        <button type="button" class="knapp liten" data-tilbake="${escapeAttr(k)}">Hent tilbake</button></li>`).join('')}</ul></fieldset>`;
+  },
+
+  /**
+   * Slår en kode av eller på – i kartet, og dermed i fila. Samme endring som
+   * «Med» i kodetabellen, med angrepost, og anlegget regnes på nytt.
+   */
+  async visKode(kode, vis) {
+    const app = this.app, r = app.P.ror;
+    const k = (r.koder || {})[kode] || Ror.tolkKode(kode) || {};
+    if ((k.vis !== false) === vis && r.koder && r.koder[kode]) return;
+    app.merk(vis ? 'Gemini – kode hentet tilbake' : 'Gemini – kode tatt bort');
+    r.koder = Object.assign({}, r.koder, { [kode]: Object.assign({}, k, { vis }) });
+    if (typeof app.oppdater === 'function') await app.oppdater();
+    if (typeof app.planleggAutolagring === 'function') app.planleggAutolagring();
+  },
+
+  /**
+   * NYTT NAVN PÅ EN KODE – alle punktene med koden `fra` får navnet `til`,
+   * akkurat som «Gi navn» i kartet (Ror.giNavn): en retting med angrepost,
+   * det målte navnet står og kan settes tilbake, og et navn som finnes slår
+   * kodene sammen. Det som var valgt for Gemini på det gamle navnet, følger
+   * med til det nye (har det nye noe fra før, står det).
+   * @returns {Promise<number>} hvor mange punkt som fikk et annet navn
+   */
+  async giNavn(fra, til) {
+    const app = this.app, r = app.P.ror;
+    const ny = String(til || '').trim();
+    if (!ny || ny === fra) return 0;
+    const ider = (r.punkter || []).filter(p => Ror.kanonisk(r, p.kode) === fra).map(p => p.id);
+    if (!ider.length) return 0;
+    app.merk(`Gemini – ga ${fra} navnet ${ny}`);
+    const n = Ror.giNavn(r, ider, ny);
+    const g = r.gemini;
+    if (n && g) {
+      const flytt = del => {
+        if (!g[del] || !g[del][fra] || g[del][ny]) return g[del];
+        const ut = Object.assign({}, g[del]);
+        ut[ny] = ut[fra];
+        return ut;
+      };
+      r.gemini = Object.assign({}, g, { ledning: flytt('ledning'), punkt: flytt('punkt') });
+    }
+    if (typeof app.oppdater === 'function') await app.oppdater();
+    if (typeof RorUI !== 'undefined' && RorUI.app && typeof RorUI.vis === 'function') RorUI.vis();
+    if (typeof app.planleggAutolagring === 'function') app.planleggAutolagring();
+    return n;
+  },
+
+  /**
+   * FORHÅNDSVISNINGEN I STEG 1: hele anlegget, hver kode i sin farge, svakt.
+   * Klikk på en rad – eller gå inn i et felt i den – så lyser koden opp og
+   * kartet går dit; klikk på et rør eller punkt i kartet, så vises raden.
+   * `data-nokkel` er koden; `this._ramme` har området til hver kode.
+   */
+  htmlKodekart() {
+    const app = this.app, res = app.resultat, koder = app.P.ror.koder || {};
+    const L = GeminiGmi.ledninger(app, res), P = GeminiGmi.punkter(app, res);
+    const alle = L.map(l => l.punkter).flat().concat(P);
+    this._ramme = new Map();
+    if (!alle.length) return '';
+    const x0 = Math.min(...alle.map(q => q.o)), x1 = Math.max(...alle.map(q => q.o));
+    const y0 = Math.min(...alle.map(q => q.n)), y1 = Math.max(...alle.map(q => q.n));
+    const kant = Math.max(5, (x1 - x0) * 0.03, (y1 - y0) * 0.03);
+    const vb = [-kant, -kant, x1 - x0 + 2 * kant, y1 - y0 + 2 * kant].map(v => +v.toFixed(2));
+    const X = q => q.o - x0, Y = q => y1 - q.n;
+    const xy = q => `${X(q).toFixed(2)},${Y(q).toFixed(2)}`;
+    const utvid = (kode, del, pts, lengde) => {
+      const r = this._ramme.get(kode) || { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, ror: 0, punkt: 0, m: 0 };
+      for (const q of pts) { r.x0 = Math.min(r.x0, X(q)); r.x1 = Math.max(r.x1, X(q)); r.y0 = Math.min(r.y0, Y(q)); r.y1 = Math.max(r.y1, Y(q)); }
+      r[del]++; r.m += lengde;
+      this._ramme.set(kode, r);
+    };
+    const lengde = pts => pts.reduce((s, q, i) => (i ? s + Math.hypot(q.o - pts[i - 1].o, q.n - pts[i - 1].n) : 0), 0);
+    const farge = kode => `var(--ror-${(koder[kode] && koder[kode].farge) || 'p6'}, var(--ror-p6))`;
+    const ror = L.map(l => {
+      utvid(l.kode, 'ror', l.punkter, lengde(l.punkter));
+      const p = l.punkter.map(xy).join(' ');
+      return `<g class="geminiobj" data-nokkel="${escapeAttr(l.kode)}" style="--farge: ${farge(l.kode)}"><title>${escapeHtml(l.kode)}</title>`
+        + `<polyline class="geminitreff" points="${p}"/><polyline class="geministrek" points="${p}"/></g>`;
+    }).join('');
+    const pkt = P.map(q => {
+      utvid(q.nokkel, 'punkt', [q], 0);
+      return `<g class="geminiobj" data-nokkel="${escapeAttr(q.nokkel)}"><title>${escapeHtml(q.nokkel)} · ${escapeHtml(q.id)}</title>`
+        + `<circle class="geminiprikk" data-r="${GeminiGmi.erKum(q.nokkel, q.type) ? 4.5 : 3}" cx="${X(q).toFixed(2)}" cy="${Y(q).toFixed(2)}"/></g>`;
+    }).join('');
+    const skjult = !!this._skjulKart;
+    return `<div class="geminiforhand${skjult ? ' lukket' : ''}">
+      <div class="geminiforhandhode"><span id="geminiValgtTekst">Klikk på en rad for å se hvor koden er i kartet.</span>
+        <button class="knapp liten" type="button" id="geminiKartVis" aria-expanded="${!skjult}">${skjult ? 'Vis kart' : 'Skjul kart'}</button></div>
+      <div class="geminikart"><svg id="geminiKart" viewBox="${vb.join(' ')}" data-hele="${vb.join(' ')}"
+          preserveAspectRatio="xMidYMid meet" role="img" aria-label="Forhåndsvisning: klikk på et rør eller punkt for å finne raden">
+          <g>${ror}</g><g>${pkt}</g></svg>
+        <div class="geminikartknapper"><button class="knapp liten" type="button" data-zoom="1.5" title="Zoom inn">+</button>
+          <button class="knapp liten" type="button" data-zoom="0.667" title="Zoom ut">−</button>
+          <button class="knapp liten" type="button" data-zoom="hele">Hele anlegget</button></div></div></div>`;
+  },
+
+  /**
+   * Viser koden `kode` i forhåndsvisningen: raden og det i kartet markeres,
+   * og kartet går dit (`zoom`). Fra kartet (`blaTil`) blas tabellen til raden.
+   */
+  velgKode(rot, kode, { zoom = true, blaTil = false } = {}) {
+    this._valgt = kode;
+    const svg = rot.querySelector('#geminiKart');
+    let forste = null;
+    for (const tr of rot.querySelectorAll('table[data-del] tr[data-kode]')) {
+      const ja = tr.dataset.kode === kode;
+      tr.classList.toggle('valgt', ja);
+      if (ja && !forste) forste = tr;
+    }
+    if (svg) {
+      svg.classList.toggle('harvalg', kode != null);
+      for (const o of svg.querySelectorAll('.geminiobj')) o.classList.toggle('valgt', o.dataset.nokkel === kode);
+      // det valgte øverst, så det ikke dekkes av andre rør
+      for (const o of svg.querySelectorAll('.geminiobj.valgt')) o.parentNode.appendChild(o);
+    }
+    const r = this._ramme && this._ramme.get(kode), tekst = rot.querySelector('#geminiValgtTekst');
+    if (tekst) {
+      const m = v => (Math.round(v * 10) / 10).toFixed(1).replace('.', ',');
+      tekst.innerHTML = r ? `<b>${escapeHtml(kode)}</b> – ${[r.ror ? `${r.ror} rør, ${m(r.m)} m` : '', r.punkt ? `${r.punkt} punkt` : ''].filter(Boolean).join(' · ')}`
+        : kode != null ? `<b>${escapeHtml(kode)}</b> – ingenting å vise i kartet` : 'Klikk på en rad for å se hvor koden er i kartet.';
+    }
+    if (zoom && r && this._kartApi) this._kartApi.vis(r.x0, r.y0, r.x1, r.y1);
+    if (blaTil && forste) forste.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  },
+
+  /** Kobler forhåndsvisningen i steg 1 til tabellene. */
+  koblKodekart(rot) {
+    const svg = rot.querySelector('#geminiKart');
+    this._kartApi = null;
+    if (!svg) return;
+    this._kartApi = this.koblKart(svg, kode => this.velgKode(rot, kode, { zoom: false, blaTil: true }));
+    const knapp = rot.querySelector('#geminiKartVis'), boks = rot.querySelector('.geminiforhand');
+    knapp.onclick = () => {
+      this._skjulKart = !boks.classList.toggle('lukket') ? false : true;
+      knapp.textContent = this._skjulKart ? 'Vis kart' : 'Skjul kart';
+      knapp.setAttribute('aria-expanded', String(!this._skjulKart));
+      if (!this._skjulKart && this._valgt != null) requestAnimationFrame(() => this.velgKode(rot, this._valgt));
+    };
+    const iKart = kode => [...svg.querySelectorAll('.geminiobj')].filter(o => o.dataset.nokkel === kode);
+    for (const tr of rot.querySelectorAll('table[data-del] tr[data-kode]')) {
+      const kode = tr.dataset.kode;
+      // klikk hvor som helst i raden, eller Tab inn i et felt i den
+      tr.addEventListener('click', e => { if (!e.target.closest('[data-bort]')) this.velgKode(rot, kode); });
+      tr.addEventListener('focusin', () => { if (this._valgt !== kode) this.velgKode(rot, kode); });
+      tr.addEventListener('mouseenter', () => iKart(kode).forEach(o => o.classList.add('markert')));
+      tr.addEventListener('mouseleave', () => iKart(kode).forEach(o => o.classList.remove('markert')));
+    }
+    const valgt = this._valgt;
+    if (valgt != null && [...rot.querySelectorAll('table[data-del] tr[data-kode]')].some(tr => tr.dataset.kode === valgt)) {
+      requestAnimationFrame(() => this.velgKode(rot, valgt));
+    } else this._valgt = null;
+  },
+
+  /** Det som står i skjemaet nå – verdien og om den fortsatt er et forslag – per felt. */
+  taVare(rot) {
+    const ut = new Map();
+    for (const el of rot.querySelectorAll('.geminidel [data-felt]')) {
+      const tr = el.closest('tr[data-kode]'), tabell = el.closest('table[data-del]');
+      const n = tr ? tabell.dataset.del + '\u0001' + tr.dataset.kode + '\u0001' + el.dataset.felt : 'prosjekt\u0001\u0001' + el.dataset.felt;
+      ut.set(n, { verdi: el.value, forslag: el.classList.contains('forslag') });
+    }
+    return ut;
+  },
+
+  /** Setter det `taVare` tok vare på, tilbake i et nytt skjema. */
+  settTilbake(rot, bevar) {
+    for (const el of rot.querySelectorAll('.geminidel [data-felt]')) {
+      const tr = el.closest('tr[data-kode]'), tabell = el.closest('table[data-del]');
+      const n = tr ? tabell.dataset.del + '\u0001' + tr.dataset.kode + '\u0001' + el.dataset.felt : 'prosjekt\u0001\u0001' + el.dataset.felt;
+      const v = bevar.get(n);
+      if (!v) continue;
+      el.value = v.verdi;
+      el.classList.toggle('forslag', v.forslag);
+    }
   },
 
   /** «Alle rader»: valget settes i hver rad i kolonnen, og velgeren står tom igjen. */
@@ -377,6 +577,15 @@ const GeminiUI = {
     tegn();
     // størrelsen er først kjent når dialogen er tegnet
     requestAnimationFrame(tegn);
+    return {
+      /** Viser området [x0, y0, x1, y1] (kartets koordinater), med luft rundt. */
+      vis(x0, y0, x1, y1) {
+        const luft = Math.max(10, (x1 - x0) * 0.12, (y1 - y0) * 0.12);
+        vb = [x0 - luft, y0 - luft, x1 - x0 + 2 * luft, y1 - y0 + 2 * luft];
+        tegn();
+      },
+      hele() { vb = hele.slice(); tegn(); }
+    };
   },
 
   /** Haken i en kodes overskrift følger radene: alle, ingen eller noen (strek). */
@@ -521,12 +730,15 @@ const GeminiUI = {
       };
       lukkeknapp.onclick = () => lukk('avbrutt');
 
+      this._valgt = null;
       /* STEG 1: kodene. «Se over» lagrer og går videre. */
-      const steg1 = () => {
+      const steg1 = bevar => {
         tittel.textContent = 'Til Gemini VA';
         const f = this.forslag();
         innhold.innerHTML = this.html(f);
         this.merkForslag(innhold, f.foreslatt);
+        if (bevar) this.settTilbake(innhold, bevar);
+        this.koblKodekart(innhold);
         this.koblAlle(innhold);
         innhold.querySelector('#geminiAvbryt').onclick = () => lukk('avbrutt');
         innhold.querySelector('#geminiLagre').onclick = () => {
@@ -538,6 +750,46 @@ const GeminiUI = {
           this.lagre(this.les(innhold));
           steg2();
         };
+        /* ✕ og «Hent tilbake»: det som står i skjemaet, står der etterpå også –
+           uten å lagres, så et forslag fortsatt er et forslag (gul ramme). */
+        const bytt = async (kode, vis) => {
+          const y = innhold.scrollTop, bevar = this.taVare(innhold);
+          await this.visKode(kode, vis);
+          if (avgjort) return;
+          steg1(bevar);
+          innhold.scrollTop = y;
+          this.app.status(`${kode} er ${vis ? 'med igjen' : 'tatt bort fra kartet og fila'} – kan angres`);
+        };
+        for (const b of innhold.querySelectorAll('[data-bort]')) b.onclick = () => bytt(b.dataset.bort, false);
+        /* NYTT NAVN: skrives i cellen og gjelder når feltet forlates eller Enter
+           trykkes. Esc setter det gamle navnet tilbake i feltet. */
+        for (const inn of innhold.querySelectorAll('input.geminikodenavn')) {
+          let ferdig = false;
+          inn.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); inn.blur(); }
+            if (e.key === 'Escape') { e.stopPropagation(); inn.value = inn.dataset.gammel; inn.blur(); }
+          });
+          inn.addEventListener('change', async () => {
+            const fra = inn.dataset.gammel, til = inn.value.trim();
+            if (ferdig || !til || til === fra) { inn.value = fra; return; }
+            ferdig = true;
+            const y = innhold.scrollTop, bevar = this.taVare(innhold);
+            // det som sto i raden, står i raden med det nye navnet
+            for (const [k, v] of [...bevar]) {
+              const [del, kode, felt] = k.split('\u0001');
+              if (kode === fra && !bevar.has([del, til, felt].join('\u0001'))) bevar.set([del, til, felt].join('\u0001'), v);
+            }
+            const fantes = !!(this.app.P.ror.koder || {})[til];
+            const n = await this.giNavn(fra, til);
+            if (this._valgt === fra) this._valgt = til;
+            if (avgjort) return;
+            steg1(bevar);
+            innhold.scrollTop = y;
+            this.app.status(n ? `${n} punkt heter nå «${til}»${fantes ? ' – slått sammen med koden som het det fra før' : ''}. Gjelder i kartet og fila – kan angres`
+              : 'Ingenting å endre');
+          });
+        }
+        for (const b of innhold.querySelectorAll('[data-tilbake]')) b.onclick = () => bytt(b.dataset.tilbake, true);
         innhold.scrollTop = 0;
       };
 
